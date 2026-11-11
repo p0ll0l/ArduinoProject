@@ -34,9 +34,7 @@ void setup() {
   // Инициализация датчика DHT22
   dht.begin();
   
-  // Включаем встроенный внутренний резистор Arduino на пине D4.
-  // Это заменяет внешний резистор, так как мы выяснили, что он отходил.
-  pinMode(DHTPIN, INPUT_PULLUP);
+  pinMode(DHTPIN, INPUT);
 
   // Инициализация часов DS3231
   if (rtc.begin()) {
@@ -85,7 +83,7 @@ void loop() {
     // Остальные датчики всё равно выводим, чтобы их можно было проверить
     Serial.print("Light: "); Serial.print(lightValue);
     Serial.print(" | CO: "); Serial.println(coValue);
-    bluetooth.println("ERROR"); // Отправляем маркер ошибки в Python
+    bluetooth.println("ERROR"); // Отправляем маркер ошибки в принимающую систему
     return;
   }
 
