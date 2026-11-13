@@ -6,7 +6,7 @@
 #include <SPI.h>
 #include <SD.h>
 
-SoftwareSerial bluetooth(2, 3); 
+SoftwareSerial bluetooth(2, 3);
 #define DHTPIN 4
 #define DHTTYPE DHT22
 DHT dht(DHTPIN, DHTTYPE);
@@ -21,10 +21,10 @@ bool rtcOk = false;
 
 void setup() {
   Serial.begin(9600);
-  bluetooth.begin(9600); 
+  bluetooth.begin(9600);
   dht.begin();
   pinMode(DHTPIN, INPUT);
-  delay(500); 
+  delay(500);
 
   Serial.print(F("SD init... "));
   if (SD.begin(SD_CS_PIN)) {
@@ -54,12 +54,9 @@ void loop() {
 
   float h = dht.readHumidity();
   float t = dht.readTemperature();
-  
-  if (isnan(h) || isnan(t)) {
-    Serial.println(F("DHT ERR"));
-    bluetooth.println("ERROR");
-    return;
-  }
+
+  const bool dhtOk = !isnan(h) && !isnan(t);
+  if (!dhtOk) Serial.println(F("DHT ERR"));
 
   int lightValue = analogRead(LIGHT_PIN);
   int coValue = analogRead(MQ7_PIN);
@@ -78,6 +75,8 @@ void loop() {
   Serial.print(F(" L:")); Serial.print(lightValue);
   Serial.print(F(" CO:")); Serial.println(coValue);
 
+  // Keep the existing Bluetooth error protocol.
+  if (dhtOk) {
   // Bluetooth
   bluetooth.print(F("T:")); bluetooth.print(t, 1);
   bluetooth.print(F(";H:")); bluetooth.print(h, 1);
@@ -85,16 +84,24 @@ void loop() {
   bluetooth.print(F(";CO:")); bluetooth.print(coValue);
   bluetooth.print(F(";DT:")); bluetooth.println(timeStr);
 
+  } else {
+    bluetooth.println(F("ERROR"));
+  }
+
   // SD Card (локальное создание объекта для экономии RAM)
   if (sdOk) {
     File dataFile = SD.open("log.txt", FILE_WRITE);
     if (dataFile) {
-      dataFile.print(F("T:")); dataFile.print(t, 1);
-      dataFile.print(F(";H:")); dataFile.print(h, 1);
+      dataFile.print(F("T:")); if (dhtOk) dataFile.print(t, 1); else dataFile.print(F("NA"));
+      dataFile.print(F(";H:")); if (dhtOk) dataFile.print(h, 1); else dataFile.print(F("NA"));
       dataFile.print(F(";L:")); dataFile.print(lightValue);
       dataFile.print(F(";CO:")); dataFile.print(coValue);
       dataFile.print(F(";DT:")); dataFile.println(timeStr);
+      dataFile.flush();
+      if (dataFile.getWriteError()) Serial.println(F("SD WRITE ERR"));
       dataFile.close();
+    } else {
+      Serial.println(F("SD OPEN ERR"));
     }
   }
 }
