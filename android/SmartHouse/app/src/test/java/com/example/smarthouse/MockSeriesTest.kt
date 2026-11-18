@@ -15,12 +15,22 @@ class MockSeriesTest {
     }
 
     @Test
-    fun powerAndRelayAreExplicitInEverySample() {
-        val r = MockClimateSource.sampleAt(0, battery = true, relay = true)
-        assertTrue(r.battery!!)
-        assertTrue(r.relay!!)
-        assertNull(r.coRaw)
-        assertNotNull(r.temperature)
-        assertNotNull(r.humidity)
+    fun togglingPowerAndRelayPreservesClimateAtTheSameTimestamp() {
+        val time = 1_800_000_000_000L
+        val mains = MockClimateSource.sampleAt(time)
+        assertEquals(time, mains.time)
+        assertEquals(false, mains.battery)
+        assertEquals(false, mains.relay)
+        assertNotNull(mains.temperature)
+        assertNotNull(mains.humidity)
+        assertNotNull(mains.coRaw)
+
+        assertEquals(mains.copy(relay = true), MockClimateSource.sampleAt(time, relay = true))
+        val battery = mains.copy(battery = true, coRaw = null)
+        assertEquals(battery, MockClimateSource.sampleAt(time, battery = true))
+        assertEquals(
+            battery.copy(relay = true),
+            MockClimateSource.sampleAt(time, battery = true, relay = true),
+        )
     }
 }
