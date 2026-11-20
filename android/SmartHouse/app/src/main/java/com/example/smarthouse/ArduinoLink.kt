@@ -1,0 +1,119 @@
+package com.example.smarthouse
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothSocket
+import android.content.Context
+import android.database.sqlite.SQLiteException
+import android.os.Handler
+import android.os.Looper
+import java.io.IOException
+import java.time.ZoneId
+import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/** Receives frames off the UI thread and releases a blocking RFCOMM read when stopped. */
+internal class ArduinoLink(
+    private val context: Context,
+    private val device: BluetoothDevice,
+    private val sourceId: String,
+    private val onConnected: () -> Unit,
+    private val onReading: (Reading) -> Unit,
+    private val onDisconnected: (String, Boolean) -> Unit,
+) {
+    private val main = Handler(Looper.getMainLooper())
+    private val timer = Executors.newSingleThreadScheduledExecutor()
+    @Volatile private var closed = false
+    @Volatile private var socket: BluetoothSocket? = null
+
+    fun start() {
+        Thread(::run, "arduino-rfcomm").start()
+    }
+
+    fun stop() {
+        closed = true
+        closeSocket()
+        timer.shutdownNow()
+    }
+
+    private fun closeSocket() {
+        try {
+            socket?.close()
+        } catch (_: IOException) {
+            // A broken link can already be closed by the Bluetooth stack.
+        }
+    }
+
+    private fun deliver(action: () -> Unit) {
+        main.post { if (!closed) action() }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun run() {
+        try {
+            val link = device.createRfcommSocketToServiceRecord(SPP_UUID)
+            socket = link
+            if (closed) return
+            val timeout = timer.schedule({ closeSocket() }, 12, TimeUnit.SECONDS)
+            try {
+                link.connect()
+            } finally {
+                timeout.cancel(false)
+            }
+            if (closed) return
+            History(context).use { history ->
+                val output = link.outputStream
+                val writeLock = Any()
+                fun send(command: String) =
+                    synchronized(writeLock) {
+                        output.write(command.toByteArray(Charsets.US_ASCII))
+                        output.flush()
+                    }
+                send(ArduinoProtocol.READY)
+                timer.scheduleWithFixedDelay(
+                    {
+                        try {
+                            send(ArduinoProtocol.READY)
+                        } catch (_: IOException) {
+                            closeSocket()
+                        }
+                    },
+                    1,
+                    1,
+                    TimeUnit.SECONDS,
+                )
+                deliver(onConnected)
+                ArduinoProtocol.receive(
+                    link.inputStream,
+                    ZoneId.systemDefault(),
+                    System::currentTimeMillis,
+                    save = { packet ->
+                        if (closed) throw IOException("Connection stopped")
+                        history.saveArduino(sourceId, packet)
+                    },
+                    send = ::send,
+                    onSaved = { reading -> deliver { onReading(reading) } },
+                )
+            }
+            deliver { onDisconnected("Связь прервана. Повтор через 3 с.", true) }
+        } catch (_: ArduinoRecordConflict) {
+            deliver { onDisconnected("Arduino повторно использовал ID с другими данными.", false) }
+        } catch (_: SQLiteException) {
+            deliver { onDisconnected("Не удалось сохранить пакет Arduino.", false) }
+        } catch (_: SecurityException) {
+            deliver { onDisconnected("Разреши доступ к устройствам поблизости.", false) }
+        } catch (_: IOException) {
+            deliver { onDisconnected("Нет связи с Arduino. Повтор через 3 с.", true) }
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            if (!closed) throw e
+        } finally {
+            closeSocket()
+            timer.shutdownNow()
+        }
+    }
+
+    private companion object {
+        val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805f9b34fb")
+    }
+}

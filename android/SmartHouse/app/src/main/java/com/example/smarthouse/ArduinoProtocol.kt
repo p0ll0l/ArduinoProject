@@ -1,0 +1,106 @@
+package com.example.smarthouse
+
+import java.io.IOException
+import java.io.InputStream
+import java.time.DateTimeException
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
+import java.util.Locale
+
+internal data class ArduinoPacket(val id: String, val payload: String, val reading: Reading)
+
+internal enum class ArduinoSave {
+    NEW,
+    REPEAT,
+    CONFLICT,
+}
+
+internal class ArduinoRecordConflict :
+    IOException("Arduino returned a different payload for a saved record ID")
+
+internal object ArduinoProtocol {
+    const val READY = "READY\n"
+    private const val MAX_LINE = 128
+    private val frame =
+        Regex(
+            """DATA:([0-9]{1,10}-[0-9]{1,10}|legacy-[0-9]{1,10});(T:(-?[0-9]+\.[0-9]|NA);H:(-?[0-9]+\.[0-9]|NA);L:([0-9]{1,4});CO:([0-9]{1,4});DT:(NO_RTC|[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}))"""
+        )
+    private val rtc =
+        DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss", Locale.ROOT)
+            .withResolverStyle(ResolverStyle.STRICT)
+
+    fun parse(line: String, receivedAt: Long, zone: ZoneId): ArduinoPacket? {
+        if (line.length > MAX_LINE) return null
+        val match = frame.matchEntire(line) ?: return null
+        val (id, payload, temp, humidity, light, co, date) = match.destructured
+        val lightValue = light.toInt()
+        val coValue = co.toInt()
+        if (lightValue > 1023 || coValue > 1023) return null
+        val time =
+            if (date == "NO_RTC") receivedAt
+            else
+                try {
+                    LocalDateTime.parse(date, rtc).atZone(zone).toInstant().toEpochMilli()
+                } catch (_: DateTimeException) {
+                    return null
+                }
+        return ArduinoPacket(
+            id,
+            payload,
+            Reading(
+                time,
+                temp.toDoubleOrNull(),
+                humidity.toDoubleOrNull(),
+                lightValue,
+                coValue,
+                relay = null,
+                battery = null,
+            ),
+        )
+    }
+
+    /** Ignore incomplete or oversized lines. An ACK must follow a committed or verified record. */
+    fun receive(
+        input: InputStream,
+        zone: ZoneId,
+        clock: () -> Long,
+        save: (ArduinoPacket) -> ArduinoSave,
+        send: (String) -> Unit,
+        onSaved: (Reading) -> Unit,
+    ) {
+        val line = ByteArray(MAX_LINE)
+        var size = 0
+        var oversized = false
+        val chunk = ByteArray(256)
+        while (true) {
+            val count = input.read(chunk)
+            if (count < 0) return
+            for (index in 0 until count) {
+                val byte = chunk[index]
+                if (byte == 10.toByte()) {
+                    val packet =
+                        if (size > 0 && !oversized) {
+                            parse(
+                                String(line, 0, size, Charsets.US_ASCII).trimEnd('\r'),
+                                clock(),
+                                zone,
+                            )
+                        } else null
+                    size = 0
+                    oversized = false
+                    if (packet == null) continue
+                    val stored = save(packet)
+                    if (stored == ArduinoSave.CONFLICT) throw ArduinoRecordConflict()
+                    send("ACK:" + packet.id + "\n")
+                    if (stored == ArduinoSave.NEW) onSaved(packet.reading)
+                } else if (size < line.size) {
+                    line[size++] = byte
+                } else {
+                    oversized = true
+                }
+            }
+        }
+    }
+}
