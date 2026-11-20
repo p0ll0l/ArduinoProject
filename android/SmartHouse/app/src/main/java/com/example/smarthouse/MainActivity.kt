@@ -1,11 +1,16 @@
 package com.example.smarthouse
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.*
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.*
+import android.provider.Settings
 import android.text.InputType
 import android.text.method.PasswordTransformationMethod
 import android.view.*
@@ -18,7 +23,24 @@ class MainActivity : Activity() {
     private lateinit var account: Session
     private lateinit var db: History
     private lateinit var mock: MockClimateSource
-    private lateinit var source: ClimateSource
+    private var arduinoLink: ArduinoLink? = null
+    private var arduinoAddress: String? = null
+    private var arduinoName = "Arduino"
+    private val sourceId: String
+        get() = arduinoAddress?.let { "arduino:$it" } ?: mock.sourceId
+
+    private val isDemo: Boolean
+        get() = arduinoAddress == null
+
+    private val sourceLabel: String
+        get() = if (isDemo) "Демостанция" else arduinoName
+
+    private val bluetooth: BluetoothAdapter?
+        get() = getSystemService(BluetoothManager::class.java)?.adapter
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var connectionStatus = "Подключаемся к Arduino…"
+    private var updateConnection: ((String) -> Unit)? = null
     private val worker = Executors.newSingleThreadExecutor()
     private val prefs by lazy { getSharedPreferences("station", MODE_PRIVATE) }
     private var foreground = false
@@ -44,12 +66,14 @@ class MainActivity : Activity() {
         systemBack?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
         systemBack = null
         if (signedIn && tab != 0) {
-            val callback = android.window.OnBackInvokedCallback {
-                tab = 0
-                drawStation()
-            }
+            val callback =
+                android.window.OnBackInvokedCallback {
+                    tab = 0
+                    drawStation()
+                }
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                callback,
             )
             systemBack = callback
         }
@@ -62,7 +86,8 @@ class MainActivity : Activity() {
         db = History(this)
         mock =
             MockClimateSource(prefs.getBoolean("battery", false), prefs.getBoolean("relay", false))
-        source = mock
+        arduinoAddress = prefs.getString("arduinoAddress", null)
+        arduinoName = prefs.getString("arduinoName", null) ?: "Arduino"
         tab = saved?.getInt("tab", 0) ?: 0
         metric = Metric.entries.getOrElse(saved?.getInt("metric") ?: 0) { Metric.TEMP }
         period = Period.entries.getOrElse(saved?.getInt("period") ?: 0) { Period.DAY_VIEW }
@@ -118,8 +143,7 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         foreground = false
-        generation++
-        source.stop()
+        stopSource()
         super.onStop()
     }
 
@@ -138,37 +162,204 @@ class MainActivity : Activity() {
 
     private fun openStation() {
         signedIn = true
-        val turn = ++generation
+        startSource()
+    }
+
+    private fun stopSource() {
+        generation++
+        mainHandler.removeCallbacksAndMessages(null)
+        mock.stop()
+        arduinoLink?.stop()
+        arduinoLink = null
+    }
+
+    private fun startSource() {
+        stopSource()
+        val turn = generation
+        val address = arduinoAddress
+        val activeSource = sourceId
+        connectionStatus = "Подключаемся к Arduino…"
         drawStation()
         worker.execute {
-            db.prepareDemo(mock, System.currentTimeMillis())
+            val saved = runCatching {
+                if (address == null) {
+                    db.prepareDemo(mock, System.currentTimeMillis())
+                    null
+                } else db.latestArduino(activeSource)
+            }
             runOnUiThread {
-                if (foreground && signedIn && generation == turn) source.start(::receive)
+                if (!isCurrent(turn)) return@runOnUiThread
+                if (saved.isFailure) {
+                    setConnectionMessage("Не удалось открыть историю датчиков.")
+                    return@runOnUiThread
+                }
+                val reading = saved.getOrNull()
+                if (reading != null && reading.time >= (last?.time ?: Long.MIN_VALUE)) {
+                    last = reading
+                    updateLive?.invoke(reading)
+                }
+                if (address == null) mock.start { receive(it, demo = true) }
+                else connectArduino(turn, address, activeSource)
             }
         }
     }
 
-    private fun receive(r: Reading) {
+    private fun isCurrent(turn: Int): Boolean = foreground && signedIn && generation == turn
+
+    private fun setConnectionMessage(message: String) {
+        if (connectionStatus == message) return
+        connectionStatus = message
+        updateConnection?.invoke(message)
+    }
+
+    private fun hasBluetoothPermission(): Boolean =
+        Build.VERSION.SDK_INT < 31 ||
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED
+
+    @SuppressLint("MissingPermission")
+    private fun connectArduino(turn: Int, address: String, activeSource: String) {
+        val adapter = bluetooth
+        if (adapter == null) {
+            setConnectionMessage("На этом устройстве недоступен Bluetooth Classic.")
+            return
+        }
+        if (!hasBluetoothPermission()) {
+            setConnectionMessage("Разреши доступ к устройствам поблизости.")
+            return
+        }
+        if (!adapter.isEnabled) {
+            setConnectionMessage("Включи Bluetooth и вернись в приложение.")
+            return
+        }
+        val device = adapter.bondedDevices.firstOrNull { it.address == address }
+        if (device == null) {
+            setConnectionMessage("Сопряги модуль Arduino в настройках Bluetooth.")
+            return
+        }
+        setConnectionMessage("Подключаемся к Arduino…")
+        arduinoLink =
+            ArduinoLink(
+                    applicationContext,
+                    device,
+                    activeSource,
+                    onConnected = {
+                        if (isCurrent(turn))
+                            setConnectionMessage("Bluetooth подключён. Ждём пакет Arduino…")
+                    },
+                    onReading = { reading ->
+                        if (isCurrent(turn)) {
+                            setConnectionMessage("Принимаем данные Arduino")
+                            receive(reading, demo = false)
+                        }
+                    },
+                    onDisconnected = { message, retry ->
+                        if (isCurrent(turn)) {
+                            setConnectionMessage(message)
+                            if (retry)
+                                mainHandler.postDelayed(
+                                    {
+                                        if (isCurrent(turn))
+                                            authorized {
+                                                connectArduino(turn, address, activeSource)
+                                            }
+                                    },
+                                    3000,
+                                )
+                        }
+                    },
+                )
+                .also { it.start() }
+    }
+
+    private fun bluetoothSettings() {
+        val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+        if (intent.resolveActivity(packageManager) != null) startActivity(intent)
+        else Toast.makeText(this, "Открой Bluetooth в настройках Android", Toast.LENGTH_LONG).show()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun chooseArduino() {
+        val adapter = bluetooth
+        if (adapter == null) {
+            AlertDialog.Builder(this)
+                .setTitle("Bluetooth недоступен")
+                .setMessage("Для связи с Arduino нужен телефон с Bluetooth Classic.")
+                .setPositiveButton("Закрыть", null)
+                .show()
+            return
+        }
+        if (!hasBluetoothPermission()) {
+            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 13)
+            return
+        }
+        val peers =
+            if (adapter.isEnabled) adapter.bondedDevices.sortedBy { it.name ?: it.address }
+            else emptyList()
+        if (peers.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Сопряжение Arduino")
+                .setMessage(
+                    "Включи Bluetooth и сопряги SPP-модуль в настройках Android. Затем вернись и выбери его."
+                )
+                .setPositiveButton("Открыть настройки") { _, _ -> bluetoothSettings() }
+                .setNegativeButton("Отмена", null)
+                .show()
+            return
+        }
+        val names = peers.map { "${it.name ?: "Устройство"}  ·  ${it.address}" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Модуль Arduino")
+            .setItems(names) { _, index ->
+                val peer = peers[index]
+                val name = peer.name ?: "Arduino"
+                AlertDialog.Builder(this)
+                    .setTitle("Принимать показания на телефон?")
+                    .setMessage(
+                        "Телефон сохраняет пакеты в локальной истории. Arduino считает подтверждённые записи доставленными и может удалить их с SD-карты. Если нужно отправить очередь в PostgreSQL, сначала прими её на ПК."
+                    )
+                    .setPositiveButton("Подключить") { _, _ ->
+                        authorized { changeStation(peer.address, name) }
+                    }
+                    .setNegativeButton("Отмена", null)
+                    .show()
+            }
+            .setNeutralButton("Настройки Bluetooth") { _, _ -> bluetoothSettings() }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun changeStation(address: String?, name: String = "Arduino") {
+        arduinoAddress = address
+        arduinoName = name
+        prefs.edit().putString("arduinoAddress", address).putString("arduinoName", name).apply()
+        last = null
+        stats = null
+        alarm = false
+        request++
+        startSource()
+    }
+
+    private fun receive(r: Reading, demo: Boolean) {
         if (!signedIn || !foreground) return
         if (!account.active()) {
             signOut()
             return
         }
-        last = r
-        updateLive?.invoke(r)
-        worker.execute { db.add(source.sourceId, r) }
-        checkThreshold(r)
-        if (
-            tab == 1 &&
-                ((stats?.count ?: 0L) == 0L || SystemClock.elapsedRealtime() - lastQuery >= 30_000)
-        )
-            fetch()
+        if (demo) worker.execute { db.add(mock.sourceId, r) }
+        if (r.time >= (last?.time ?: Long.MIN_VALUE)) {
+            last = r
+            updateLive?.invoke(r)
+            if (demo || System.currentTimeMillis() - r.time in 0..10_000) checkThreshold(r)
+        }
+        val interval = if ((stats?.count ?: 0L) == 0L) 2_000 else 30_000
+        if (tab == 1 && SystemClock.elapsedRealtime() - lastQuery >= interval) fetch()
     }
 
     private fun checkThreshold(r: Reading) {
         val crossed =
-            (r.temperature ?: 0.0) > prefs.getFloat("tempLimit", 26f) ||
-                (r.humidity ?: 0.0) > prefs.getFloat("humLimit", 60f)
+            r.temperature?.let { it > prefs.getFloat("tempLimit", 26f) } == true ||
+                r.humidity?.let { it > prefs.getFloat("humLimit", 60f) } == true
         if (
             crossed &&
                 !alarm &&
@@ -187,7 +378,7 @@ class MainActivity : Activity() {
             val n =
                 Notification.Builder(this, "climate")
                     .setSmallIcon(R.drawable.brand_icon)
-                    .setContentTitle("Демостанция • превышен порог")
+                    .setContentTitle("$sourceLabel • превышен порог")
                     .setContentText(number(r.temperature) + " °C  ·  " + number(r.humidity) + " %")
                     .setContentIntent(open)
                     .setAutoCancel(true)
@@ -201,15 +392,11 @@ class MainActivity : Activity() {
         val number = ++request
         val currentMetric = metric
         val currentPeriod = period
+        val activeSource = sourceId
         lastQuery = SystemClock.elapsedRealtime()
         worker.execute {
             val result =
-                db.summary(
-                    source.sourceId,
-                    currentMetric,
-                    currentPeriod,
-                    System.currentTimeMillis(),
-                )
+                db.summary(activeSource, currentMetric, currentPeriod, System.currentTimeMillis())
             runOnUiThread {
                 if (signedIn && foreground && tab == 1 && request == number) {
                     stats = result
@@ -225,8 +412,7 @@ class MainActivity : Activity() {
 
     private fun signOut() {
         account.logout()
-        source.stop()
-        generation++
+        stopSource()
         request++
         signedIn = false
         last = null
@@ -258,7 +444,11 @@ class MainActivity : Activity() {
             scroll.addView(wrap)
             wrap.put(brand())
             wrap.gap(20)
-            wrap.put(hero("Мой дом", "ДОМАШНЯЯ СТАНЦИЯ", "Деморежим"), -1, 133)
+            wrap.put(
+                hero("Мой дом", "ДОМАШНЯЯ СТАНЦИЯ", if (isDemo) "Деморежим" else "Arduino"),
+                -1,
+                133,
+            )
             wrap.gap(25)
             wrap.put(serif(if (register) "Создать профиль" else "С возвращением", 30f))
             wrap.gap(7)
@@ -375,6 +565,7 @@ class MainActivity : Activity() {
         syncBackNavigation()
         updateLive = null
         updatePlot = null
+        updateConnection = null
         root.removeAllViews()
         with(ui) {
             val header =
@@ -460,11 +651,20 @@ class MainActivity : Activity() {
             body.gap(4)
             body.put(serif("Обзор", 32f))
             body.gap(14)
-            body.put(hero("Гостиная", "МОЙ ДОМ", "●  Демостанция"), -1, 126)
+            body.put(
+                hero("Гостиная", "МОЙ ДОМ", if (isDemo) "●  Демостанция" else "Arduino"),
+                -1,
+                126,
+            )
             body.gap(18)
             val section = row()
-            section.put(label("Сейчас", 20f, ink, true), 0, -2, 1f)
-            val time = label("Получаем данные…", 12f, muted)
+            section.put(
+                label(if (isDemo) "Сейчас" else "Последний замер", 20f, ink, true),
+                0,
+                -2,
+                1f,
+            )
+            val time = label(if (isDemo) "Получаем данные…" else "—", 12f, muted)
             section.put(time, -2)
             body.put(section)
             body.gap(9)
@@ -515,12 +715,20 @@ class MainActivity : Activity() {
             body.gap(9)
             val tile = panel().apply { pad(14) }
             val mode = label("—", 13f, pine, true)
-            tile.put(equipmentRow("bolt", "Питание", "Источник станции", mode))
-            tile.gap(12)
-            tile.rule()
-            tile.gap(12)
             val relay = label("—", 13f, pine, true)
-            tile.put(equipmentRow("chip", "Реле", "Демонстрационное", relay))
+            if (isDemo) {
+                tile.put(equipmentRow("bolt", "Питание", "Источник станции", mode))
+                tile.gap(12)
+                tile.rule()
+                tile.gap(12)
+                tile.put(equipmentRow("chip", "Реле", "Демонстрационное", relay))
+            } else {
+                tile.put(equipmentRow("chip", sourceLabel, "Bluetooth Classic"))
+                tile.gap(8)
+                val status = label(connectionStatus, 13f, muted)
+                tile.put(status)
+                updateConnection = { status.text = it }
+            }
             tile.setOnClickListener {
                 authorized {
                     tab = 2
@@ -529,17 +737,19 @@ class MainActivity : Activity() {
             }
             body.put(tile)
             updateLive = { r ->
-                time.text = dateText(r.time, "HH:mm:ss")
-                t.text = number(r.temperature) + " °C"
-                h.text = number(r.humidity) + " %"
-                mode.text = if (r.battery == true) "Аккумулятор" else "Сеть"
-                relay.text = if (r.relay == true) "Включено" else "Выключено"
+                time.text = dateText(r.time, if (isDemo) "HH:mm:ss" else "d MMM, HH:mm:ss")
+                t.text = r.temperature?.let { number(it) + " °C" } ?: "—"
+                h.text = r.humidity?.let { number(it) + " %" } ?: "—"
+                if (isDemo) {
+                    mode.text = if (r.battery == true) "Аккумулятор" else "Сеть"
+                    relay.text = if (r.relay == true) "Включено" else "Выключено"
+                }
             }
         }
 
     private fun analytics() =
         with(ui) {
-            body.put(small("ДЕМОСТАНЦИЯ"))
+            body.put(small(if (isDemo) "ДЕМОСТАНЦИЯ" else "ARDUINO"))
             body.gap(4)
             body.put(serif("История", 32f))
             body.gap(14)
@@ -647,51 +857,84 @@ class MainActivity : Activity() {
             body.put(serif("Устройство", 32f))
             body.gap(14)
             val info = panel(sage, 19, null)
-            info.put(equipmentRow("chip", "Демостанция", "Arduino Nano  ·  DHT22"))
+            if (isDemo) {
+                info.put(equipmentRow("chip", "Демостанция", "Arduino Nano  ·  DHT22"))
+                info.gap(12)
+                info.put(
+                    label("Показания и ответы реле создаёт симулятор на телефоне.", 14f, muted)
+                )
+            } else {
+                info.put(equipmentRow("chip", sourceLabel, "Bluetooth Classic  ·  SPP"))
+                info.gap(12)
+                val status = label(connectionStatus, 14f, muted)
+                info.put(status)
+                updateConnection = { status.text = it }
+            }
             info.gap(12)
-            info.put(label("Показания и ответы реле создаёт симулятор на телефоне.", 14f, muted))
+            info.put(
+                action(if (isDemo) "Подключить Arduino" else "Выбрать Arduino") {
+                    authorized { chooseArduino() }
+                }
+            )
+            if (!isDemo) {
+                info.gap(8)
+                info.put(
+                    action("Переподключиться", Color.WHITE, pine) { authorized { startSource() } }
+                )
+                info.gap(8)
+                info.put(
+                    action("Перейти в деморежим", Color.WHITE, pine) {
+                        authorized { changeStation(null) }
+                    }
+                )
+            }
             body.put(info)
             body.gap(18)
-            body.put(label("Управление", 20f, ink, true))
-            body.gap(9)
-            val controls = panel()
-            val sw =
-                Switch(this@MainActivity).apply {
-                    contentDescription = "Демонстрационное реле"
-                    isChecked = prefs.getBoolean("relay", false)
-                }
-            controls.put(equipmentRow("wave", "Реле", "Имитировать переключение", sw))
-            controls.gap(13)
-            controls.rule()
-            controls.gap(13)
-            controls.put(label("Источник питания", 14f, ink, true))
-            controls.gap(8)
-            controls.put(
-                tabs(listOf("Сеть", "Аккумулятор"), if (mock.battery) 1 else 0) { i ->
+            var renderRelay: ((Boolean) -> Unit)? = null
+            if (isDemo) {
+                body.put(label("Управление", 20f, ink, true))
+                body.gap(9)
+                val controls = panel()
+                val sw =
+                    Switch(this@MainActivity).apply {
+                        contentDescription = "Демонстрационное реле"
+                        isChecked = prefs.getBoolean("relay", false)
+                    }
+                controls.put(equipmentRow("wave", "Реле", "Имитировать переключение", sw))
+                controls.gap(13)
+                controls.rule()
+                controls.gap(13)
+                controls.put(label("Источник питания", 14f, ink, true))
+                controls.gap(8)
+                controls.put(
+                    tabs(listOf("Сеть", "Аккумулятор"), if (mock.battery) 1 else 0) { i ->
+                        authorized {
+                            mock.battery = i == 1
+                            prefs.edit().putBoolean("battery", mock.battery).apply()
+                            mock.refresh()
+                            drawStation()
+                        }
+                    }
+                )
+                controls.gap(8)
+                controls.put(
+                    label(
+                        if (mock.battery) "Измерение раз в минуту"
+                        else "Измерение каждые 2 секунды",
+                        12.5f,
+                        muted,
+                    )
+                )
+                body.put(controls)
+                sw.setOnCheckedChangeListener { _, on ->
                     authorized {
-                        mock.battery = i == 1
-                        prefs.edit().putBoolean("battery", mock.battery).apply()
-                        mock.refresh()
-                        drawStation()
+                        mock.setRelay(on)
+                        prefs.edit().putBoolean("relay", on).apply()
                     }
                 }
-            )
-            controls.gap(8)
-            controls.put(
-                label(
-                    if (mock.battery) "Измерение раз в минуту" else "Измерение каждые 2 секунды",
-                    12.5f,
-                    muted,
-                )
-            )
-            body.put(controls)
-            sw.setOnCheckedChangeListener { _, on ->
-                authorized {
-                    source.setRelay(on)
-                    prefs.edit().putBoolean("relay", on).apply()
-                }
+                renderRelay = { on -> sw.isChecked = on }
+                body.gap(16)
             }
-            body.gap(16)
             val extra = panel()
             extra.put(label("Дополнительные датчики", 16f, ink, true))
             extra.gap(10)
@@ -731,7 +974,7 @@ class MainActivity : Activity() {
                         (r.light?.toString() ?: "—") +
                         " / 1023    ·    CO: " +
                         (r.coRaw?.let { "$it / 1023" } ?: "датчик отключён")
-                sw.isChecked = r.relay == true
+                r.relay?.let { renderRelay?.invoke(it) }
             }
         }
 
@@ -788,6 +1031,18 @@ class MainActivity : Activity() {
         results: IntArray,
     ) {
         super.onRequestPermissionsResult(code, permissions, results)
+        if (code == 13) {
+            if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                if (signedIn) authorized { chooseArduino() }
+            } else {
+                Toast.makeText(
+                        this,
+                        "Для Arduino нужно разрешение на доступ к устройствам поблизости.",
+                        Toast.LENGTH_LONG,
+                    )
+                    .show()
+            }
+        }
         if (code == 12) {
             val granted = results.firstOrNull() == PackageManager.PERMISSION_GRANTED
             prefs.edit().putBoolean("alerts", granted).apply()

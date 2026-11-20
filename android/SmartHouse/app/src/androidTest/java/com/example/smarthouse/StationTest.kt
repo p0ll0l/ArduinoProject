@@ -152,4 +152,49 @@ class StationTest {
         assertTrue(received.last().battery!!)
         assertNull(received.last().coRaw)
     }
+
+    @Test
+    fun arduinoHistoryKeepsRecordsByDeviceAndIdEvenWhenTimesMatch() {
+        val source = "arduino:one"
+        val reading = Reading(now, 24.5, null, 620, 310, null, null)
+        val original = ArduinoPacket("12-7", "original", reading)
+        assertEquals(ArduinoSave.NEW, history.saveArduino(source, original))
+        history.close()
+        history = History(device, tag)
+        assertEquals(
+            ArduinoSave.REPEAT,
+            history.saveArduino(source, original.copy(reading = reading.copy(time = now + 500))),
+        )
+        assertEquals(
+            ArduinoSave.CONFLICT,
+            history.saveArduino(source, original.copy(payload = "different")),
+        )
+        assertEquals(ArduinoSave.NEW, history.saveArduino(source, original.copy(id = "12-8")))
+        assertEquals(ArduinoSave.NEW, history.saveArduino("arduino:two", original))
+        assertEquals(2L, history.summary(source, Metric.TEMP, Period.DAY_VIEW, now + 1000).count)
+        assertEquals(0L, history.summary(source, Metric.HUM, Period.DAY_VIEW, now + 1000).count)
+        assertEquals(0L, history.summary("demo.v1", Metric.TEMP, Period.DAY_VIEW, now + 1000).count)
+        assertEquals(reading, history.latestArduino(source))
+    }
+
+    @Test
+    fun upgradesExistingDemoHistoryInPlace() {
+        history.close()
+        val legacy = device.openOrCreateDatabase(tag, Context.MODE_PRIVATE, null)
+        legacy.use {
+            it.execSQL(
+                """CREATE TABLE samples(source TEXT NOT NULL, at INTEGER NOT NULL,
+                t REAL, h REAL, light INTEGER, co INTEGER, relay INTEGER, battery INTEGER,
+                PRIMARY KEY(source, at)) WITHOUT ROWID"""
+            )
+            it.execSQL(
+                "INSERT INTO samples(source, at, t, h) VALUES ('demo.v1', ?, 23.5, 50.0)",
+                arrayOf(now),
+            )
+            it.version = 1
+        }
+        history = History(device, tag)
+        assertEquals(23.5, history.summary("demo.v1", Metric.TEMP, Period.DAY_VIEW, now).average)
+        assertNull(history.latestArduino("arduino:one"))
+    }
 }
