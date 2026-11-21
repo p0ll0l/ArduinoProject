@@ -23,6 +23,7 @@ internal class ArduinoRecordConflict :
 internal object ArduinoProtocol {
     const val READY = "READY\n"
     private const val MAX_LINE = 128
+    private val dataHeader = "DATA:".toByteArray(Charsets.US_ASCII)
     private val frame =
         Regex(
             """DATA:([0-9]{1,10}-[0-9]{1,10}|legacy-[0-9]{1,10});(T:(-?[0-9]+\.[0-9]|NA);H:(-?[0-9]+\.[0-9]|NA);L:([0-9]{1,4});CO:([0-9]{1,4});DT:(NO_RTC|[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}))"""
@@ -61,7 +62,7 @@ internal object ArduinoProtocol {
         )
     }
 
-    /** Ignore incomplete or oversized lines. An ACK must follow a committed or verified record. */
+    /** Find the next DATA header after a truncated frame. Acknowledge only saved records. */
     fun receive(
         input: InputStream,
         zone: ZoneId,
@@ -72,24 +73,31 @@ internal object ArduinoProtocol {
     ) {
         val line = ByteArray(MAX_LINE)
         var size = 0
-        var oversized = false
+        var headerBytes = 0
         val chunk = ByteArray(256)
         while (true) {
             val count = input.read(chunk)
             if (count < 0) return
             for (index in 0 until count) {
                 val byte = chunk[index]
+                headerBytes =
+                    when (byte) {
+                        dataHeader[headerBytes] -> headerBytes + 1
+                        dataHeader[0] -> 1
+                        else -> 0
+                    }
+                if (headerBytes == dataHeader.size) {
+                    // DATA: cannot appear in a valid payload. Discard bytes from a previous frame.
+                    dataHeader.copyInto(line)
+                    size = dataHeader.size
+                    headerBytes = 0
+                    continue
+                }
+                if (size == 0) continue
                 if (byte == 10.toByte()) {
                     val packet =
-                        if (size > 0 && !oversized) {
-                            parse(
-                                String(line, 0, size, Charsets.US_ASCII).trimEnd('\r'),
-                                clock(),
-                                zone,
-                            )
-                        } else null
+                        parse(String(line, 0, size, Charsets.US_ASCII).trimEnd('\r'), clock(), zone)
                     size = 0
-                    oversized = false
                     if (packet == null) continue
                     val stored = save(packet)
                     if (stored == ArduinoSave.CONFLICT) throw ArduinoRecordConflict()
@@ -98,7 +106,7 @@ internal object ArduinoProtocol {
                 } else if (size < line.size) {
                     line[size++] = byte
                 } else {
-                    oversized = true
+                    size = 0
                 }
             }
         }

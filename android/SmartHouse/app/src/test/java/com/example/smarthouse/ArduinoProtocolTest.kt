@@ -72,6 +72,33 @@ class ArduinoProtocolTest {
     }
 
     @Test
+    fun resynchronizesAtDataHeaderAfterInterruptedOrOversizedFrame() {
+        val interrupted = live.substringBefore(";H:")
+        val wire =
+            (interrupted + live + "\r\n" + interrupted + "x".repeat(130) + legacy + "\n")
+                .byteInputStream()
+        val chunks =
+            object : java.io.FilterInputStream(wire) {
+                override fun read(b: ByteArray): Int = super.read(b, 0, 3)
+            }
+        val saved = mutableListOf<String>()
+        val acknowledgements = mutableListOf<String>()
+        ArduinoProtocol.receive(
+            chunks,
+            zone,
+            { receivedAt },
+            save = {
+                saved.add(it.id)
+                ArduinoSave.NEW
+            },
+            send = acknowledgements::add,
+            onSaved = {},
+        )
+        assertEquals(listOf("12-7", "legacy-42"), saved)
+        assertEquals(listOf("ACK:12-7\n", "ACK:legacy-42\n"), acknowledgements)
+    }
+
+    @Test
     fun leavesConflictingOrUnsavedRecordUnacknowledged() {
         val outgoing = mutableListOf<String>()
         for (save in
