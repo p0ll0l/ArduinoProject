@@ -5,6 +5,7 @@
 #include <SoftwareSerial.h>
 #include <Wire.h>
 #include "Outbox.h"
+#include "Relays.h"
 
 namespace {
 constexpr uint8_t dhtPin = 5;
@@ -15,7 +16,7 @@ constexpr uint32_t sampleInterval = 10000;
 constexpr uint32_t ackTimeout = 1600;
 constexpr uint32_t readyTimeout = 3500;
 constexpr uint32_t readyIdleDelay = 100;
-constexpr uint32_t controlIdleTimeout = 5000;
+constexpr uint32_t controlIdleTimeout = 500;
 constexpr uint32_t replayStartDelay = 4000;  // Let an automatic receiver send READY first.
 constexpr uint32_t replayGap = 120;
 const char readyCommand[] PROGMEM = "READY";
@@ -24,6 +25,7 @@ SoftwareSerial bluetooth(2, 3);
 DHT dht(dhtPin, DHT11);
 RTC_DS3231 rtc;
 Outbox outbox(sdChipSelect);
+Relays relays;
 bool rtcOk = false;
 
 enum class Flight : uint8_t { none, live, queued };
@@ -87,24 +89,48 @@ void writeBluetoothRecord(const char* record) {
   bluetooth.println(record);
 }
 
-bool takeSample(char (&record)[Outbox::lineSize]) {
+struct Sample {
+  float temperature;
+  float humidity;
+  int light;
+  int co;
+  DateTime time;
+  bool timeValid;
+};
+
+Sample readSample() {
+  Sample sample{dht.readTemperature(), dht.readHumidity(),
+                analogRead(lightPin), analogRead(mq7Pin), DateTime(), false};
+  if (rtcOk) {
+    Wire.beginTransmission(0x68);  // DS3231 must still be present.
+    if (Wire.endTransmission() == 0) {
+      sample.time = rtc.now();
+      sample.timeValid = sample.time.isValid() && !Wire.getWireTimeoutFlag();
+    }
+    Wire.clearWireTimeoutFlag();
+  }
+  const int humidity = sample.humidity >= 0 && sample.humidity <= 100
+      ? static_cast<int>(sample.humidity * 10 + 0.5f) : -1;
+  const int minute = sample.timeValid ? sample.time.hour() * 60 + sample.time.minute() : -1;
+  relays.observe(humidity, sample.light, minute, millis());
+  return sample;
+}
+
+bool takeSample(char (&record)[Outbox::lineSize], const Sample& sample) {
   char temperature[12];
   char humidity[12];
-  formatReading(temperature, dht.readTemperature());
-  formatReading(humidity, dht.readHumidity());
+  formatReading(temperature, sample.temperature);
+  formatReading(humidity, sample.humidity);
   char timestamp[20] = "NO_RTC";
-  if (rtcOk) {
-    DateTime now = rtc.now();
-    if (now.isValid()) {
-      strcpy_P(timestamp, PSTR("YYYY-MM-DD hh:mm:ss"));
-      now.toString(timestamp);
-    }
+  if (sample.timeValid) {
+    strcpy_P(timestamp, PSTR("YYYY-MM-DD hh:mm:ss"));
+    sample.time.toString(timestamp);
   }
   const int length = snprintf_P(record, sizeof(record),
       PSTR("%lu-%lu;T:%s;H:%s;L:%d;CO:%d;DT:%s"),
       static_cast<unsigned long>(bootNumber), static_cast<unsigned long>(++sampleNumber),
       temperature, humidity,
-      analogRead(lightPin), analogRead(mq7Pin), timestamp);
+      sample.light, sample.co, timestamp);
   if (length <= 0 || length >= static_cast<int>(sizeof(record))) return false;
   Serial.println(record);
   if (!ready) writeBluetoothRecord(record);
@@ -112,7 +138,9 @@ bool takeSample(char (&record)[Outbox::lineSize]) {
 }
 
 void handleControl() {
-  if (strcmp_P(control, readyCommand) == 0) {
+  if (strncmp_P(control, PSTR("RC:"), 3) == 0) {
+    relays.receive(control);
+  } else if (strcmp_P(control, readyCommand) == 0) {
     if (!ready) Serial.println(F("BT READY"));
     ready = true;
     replayStage = ReplayStage::idle;
@@ -148,6 +176,7 @@ bool handleLinkStatus() {
     flight = Flight::none;
     ready = false;
     replayStage = ReplayStage::idle;
+    relays.cancelRequest();
     Serial.println(F("BT DISCONNECTED"));
     return true;
   }
@@ -239,11 +268,14 @@ void sendRecord(const char* record, Flight kind, uint32_t now) {
 }  // namespace
 
 void setup() {
+  relays.begin();
   Serial.begin(9600);
   bluetooth.begin(9600);
   bootNumber = nextBootNumber();
   dht.begin();
   pinMode(dhtPin, INPUT);
+  Wire.begin();
+  Wire.setWireTimeout(25000, true);
   rtcOk = rtc.begin();
   if (!rtcOk) {
     Serial.println(F("RTC FAIL"));
@@ -267,15 +299,18 @@ void loop() {
     ready = false;
     Serial.println(F("BT OFFLINE"));
   }
-  if (flight != Flight::none) return;
+  relays.update(now);
+  if (flight != Flight::none || controlLength != 0) return;
+  relays.reply(bluetooth);
   if (!ready && haveLive && outbox.append(live, now)) haveLive = false;
   if (now - lastSample >= sampleInterval) {
     lastSample = now;
+    const Sample sample = readSample();
     if (!haveLive) {
-      haveLive = takeSample(live);
+      haveLive = takeSample(live, sample);
     } else if (!ready) {
       char broadcastOnly[Outbox::lineSize];
-      if (takeSample(broadcastOnly)) Serial.println(F("SAMPLE NOT SAVED: PREVIOUS STILL IN RAM"));
+      if (takeSample(broadcastOnly, sample)) Serial.println(F("SAMPLE NOT SAVED: PREVIOUS STILL IN RAM"));
     } else {
       Serial.println(F("SAMPLE SKIPPED: PREVIOUS STILL IN RAM"));
     }
