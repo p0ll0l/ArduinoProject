@@ -3,9 +3,12 @@ package com.example.smarthouse
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.UUID
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -56,14 +59,51 @@ class StationTest {
     }
 
     @Test
-    fun namesPasswordsAndSingleOwnerAreChecked() {
+    fun eachProfileKeepsItsOwnCredentialsAndSession() {
         assertTrue(runCatching { auth.enter("Я", "12345678", true) }.isFailure)
         assertTrue(runCatching { auth.enter("Гость", "abc", true) }.isFailure)
-        auth.enter("Житель", "pass12345", true)
-        assertTrue(runCatching { auth.enter("Другой", "pass56789", true) }.isFailure)
+        val first = auth.enter("Житель", "pass12345", true)
+        assertTrue(runCatching { auth.enter(" ЖИТЕЛЬ ", "pass56789", true) }.isFailure)
+        auth.logout()
+        assertEquals("Житель", auth.owner)
+        val second = auth.enter("Другой", "pass56789", true)
+        assertNotEquals(first.databaseName, second.databaseName)
+        assertNotEquals(first.preferencesName, second.preferencesName)
+        assertEquals(second, Session(isolated).activeProfile())
         auth.logout()
         assertTrue(runCatching { auth.enter("Другой", "pass12345", false) }.isFailure)
-        assertEquals("Житель", auth.owner)
+        assertEquals(first, auth.enter("житель", "pass12345", false))
+        assertEquals(first, Session(isolated).activeProfile())
+    }
+
+    @Test
+    fun existingProfileKeepsItsPasswordAndOriginalStorage() {
+        val password = "existing-pass-2026"
+        val salt = ByteArray(18) { it.toByte() }
+        val spec = PBEKeySpec(password.toCharArray(), salt, 210_000, 256)
+        val digest =
+            try {
+                SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+            } finally {
+                spec.clearPassword()
+            }
+        val flags = Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+        isolated
+            .getSharedPreferences("local_account", Context.MODE_PRIVATE)
+            .edit()
+            .putString("owner", "Первый")
+            .putString("salt", Base64.encodeToString(salt, flags))
+            .putString("hash", Base64.encodeToString(digest, flags))
+            .commit()
+
+        val original = auth.enter("Первый", password, false)
+        assertEquals("climate.db", original.databaseName)
+        assertEquals("station", original.preferencesName)
+        assertTrue(runCatching { auth.enter("ПЕРВЫЙ", "different-password", true) }.isFailure)
+        auth.logout()
+        auth.enter("Второй", "new-password-2026", true)
+        auth.logout()
+        assertEquals(original, auth.enter("Первый", password, false))
     }
 
     @Test

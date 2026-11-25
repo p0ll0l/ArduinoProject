@@ -21,7 +21,11 @@ import java.util.concurrent.Executors
 class MainActivity : Activity() {
     private lateinit var ui: ScreenKit
     private lateinit var account: Session
-    private lateinit var db: History
+    private var profile: LocalProfile? = null
+    private var history: History? = null
+    private val db: History
+        get() = checkNotNull(history)
+
     private lateinit var mock: MockClimateSource
     private var arduinoLink: ArduinoLink? = null
     private var arduinoAddress: String? = null
@@ -42,7 +46,9 @@ class MainActivity : Activity() {
     private var connectionStatus = "Подключаемся к Arduino…"
     private var updateConnection: ((String) -> Unit)? = null
     private val worker = Executors.newSingleThreadExecutor()
-    private val prefs by lazy { getSharedPreferences("station", MODE_PRIVATE) }
+    private val prefs
+        get() = getSharedPreferences(checkNotNull(profile).preferencesName, MODE_PRIVATE)
+
     private var foreground = false
     private var signedIn = false
     private var generation = 0
@@ -59,6 +65,7 @@ class MainActivity : Activity() {
     private lateinit var body: LinearLayout
     private var alarm = false
     private var formBusy = false
+    private var registrationRequested = false
     private var systemBack: android.window.OnBackInvokedCallback? = null
 
     private fun syncBackNavigation() {
@@ -83,11 +90,7 @@ class MainActivity : Activity() {
         super.onCreate(saved)
         ui = ScreenKit(this)
         account = Session(this)
-        db = History(this)
-        mock =
-            MockClimateSource(prefs.getBoolean("battery", false), prefs.getBoolean("relay", false))
-        arduinoAddress = prefs.getString("arduinoAddress", null)
-        arduinoName = prefs.getString("arduinoName", null) ?: "Arduino"
+        registrationRequested = saved?.getBoolean("registrationRequested") ?: false
         tab = saved?.getInt("tab", 0) ?: 0
         metric = Metric.entries.getOrElse(saved?.getInt("metric") ?: 0) { Metric.TEMP }
         period = Period.entries.getOrElse(saved?.getInt("period") ?: 0) { Period.DAY_VIEW }
@@ -138,7 +141,12 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         foreground = true
-        if (account.active()) openStation() else showForm()
+        val active = account.activeProfile()
+        if (active != null) openStation(active)
+        else {
+            closeProfile()
+            showForm()
+        }
     }
 
     override fun onStop() {
@@ -148,7 +156,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        worker.execute { db.close() }
+        closeProfile()
         worker.shutdown()
         super.onDestroy()
     }
@@ -157,18 +165,48 @@ class MainActivity : Activity() {
         out.putInt("tab", tab)
         out.putInt("metric", metric.ordinal)
         out.putInt("period", period.ordinal)
+        out.putBoolean("registrationRequested", registrationRequested)
         super.onSaveInstanceState(out)
     }
 
-    private fun openStation() {
+    private fun openStation(active: LocalProfile) {
+        if (profile != active) {
+            closeProfile()
+            profile = active
+            history = History(this, active.databaseName)
+            mock =
+                MockClimateSource(
+                    prefs.getBoolean("battery", false),
+                    prefs.getBoolean("relay", false),
+                )
+            arduinoAddress = prefs.getString("arduinoAddress", null)
+            arduinoName = prefs.getString("arduinoName", null) ?: "Arduino"
+        }
+        registrationRequested = false
         signedIn = true
         startSource()
+    }
+
+    private fun closeProfile() {
+        stopSource()
+        val previous = history
+        history = null
+        profile = null
+        signedIn = false
+        request++
+        last = null
+        stats = null
+        alarm = false
+        if (previous != null) {
+            worker.execute { previous.close() }
+            getSystemService(NotificationManager::class.java).cancel(11)
+        }
     }
 
     private fun stopSource() {
         generation++
         mainHandler.removeCallbacksAndMessages(null)
-        mock.stop()
+        if (::mock.isInitialized) mock.stop()
         arduinoLink?.stop()
         arduinoLink = null
     }
@@ -178,14 +216,16 @@ class MainActivity : Activity() {
         val turn = generation
         val address = arduinoAddress
         val activeSource = sourceId
+        val activeHistory = db
+        val simulator = mock
         connectionStatus = "Подключаемся к Arduino…"
         drawStation()
         worker.execute {
             val saved = runCatching {
                 if (address == null) {
-                    db.prepareDemo(mock, System.currentTimeMillis())
+                    activeHistory.prepareDemo(simulator, System.currentTimeMillis())
                     null
-                } else db.latestArduino(activeSource)
+                } else activeHistory.latestArduino(activeSource)
             }
             runOnUiThread {
                 if (!isCurrent(turn)) return@runOnUiThread
@@ -243,6 +283,7 @@ class MainActivity : Activity() {
                     applicationContext,
                     device,
                     activeSource,
+                    checkNotNull(profile).databaseName,
                     onConnected = {
                         if (isCurrent(turn))
                             setConnectionMessage("Bluetooth подключён. Ждём пакет Arduino…")
@@ -342,11 +383,15 @@ class MainActivity : Activity() {
 
     private fun receive(r: Reading, demo: Boolean) {
         if (!signedIn || !foreground) return
-        if (!account.active()) {
+        if (account.activeProfile() != profile) {
             signOut()
             return
         }
-        if (demo) worker.execute { db.add(mock.sourceId, r) }
+        if (demo) {
+            val activeHistory = db
+            val activeSource = sourceId
+            worker.execute { activeHistory.add(activeSource, r) }
+        }
         if (r.time >= (last?.time ?: Long.MIN_VALUE)) {
             last = r
             updateLive?.invoke(r)
@@ -393,10 +438,16 @@ class MainActivity : Activity() {
         val currentMetric = metric
         val currentPeriod = period
         val activeSource = sourceId
+        val activeHistory = db
         lastQuery = SystemClock.elapsedRealtime()
         worker.execute {
             val result =
-                db.summary(activeSource, currentMetric, currentPeriod, System.currentTimeMillis())
+                activeHistory.summary(
+                    activeSource,
+                    currentMetric,
+                    currentPeriod,
+                    System.currentTimeMillis(),
+                )
             runOnUiThread {
                 if (signedIn && foreground && tab == 1 && request == number) {
                     stats = result
@@ -407,18 +458,14 @@ class MainActivity : Activity() {
     }
 
     private fun authorized(f: () -> Unit) {
-        if (account.active()) f() else signOut()
+        if (signedIn && account.activeProfile() == profile) f() else signOut()
     }
 
-    private fun signOut() {
+    private fun signOut(register: Boolean = false) {
         account.logout()
-        stopSource()
-        request++
-        signedIn = false
-        last = null
-        stats = null
+        closeProfile()
         tab = 0
-        getSystemService(NotificationManager::class.java).cancel(11)
+        registrationRequested = register
         showForm()
     }
 
@@ -427,8 +474,10 @@ class MainActivity : Activity() {
         syncBackNavigation()
         updateLive = null
         updatePlot = null
+        updateConnection = null
         root.removeAllViews()
-        val register = account.owner == null
+        val previous = account.owner
+        val register = registrationRequested || previous == null
         with(ui) {
             val scroll =
                 ScrollView(this@MainActivity).apply {
@@ -444,11 +493,7 @@ class MainActivity : Activity() {
             scroll.addView(wrap)
             wrap.put(brand())
             wrap.gap(20)
-            wrap.put(
-                hero("Мой дом", "ДОМАШНЯЯ СТАНЦИЯ", if (isDemo) "Деморежим" else "Arduino"),
-                -1,
-                133,
-            )
+            wrap.put(hero("Мой дом", "ДОМАШНЯЯ СТАНЦИЯ", "Локальный доступ"), -1, 133)
             wrap.gap(25)
             wrap.put(serif(if (register) "Создать профиль" else "С возвращением", 30f))
             wrap.gap(7)
@@ -479,7 +524,7 @@ class MainActivity : Activity() {
             wrap.gap(20)
             wrap.put(label("Имя профиля", 14f, ink, true))
             wrap.gap(7)
-            val name = field("Ваше имя", false).apply { setText(account.owner ?: "") }
+            val name = field("Ваше имя", false).apply { if (!register) setText(previous.orEmpty()) }
             wrap.put(name, -1, 50)
             wrap.gap(14)
             wrap.put(label("Пароль", 14f, ink, true))
@@ -528,9 +573,10 @@ class MainActivity : Activity() {
                             runOnUiThread {
                                 formBusy = false
                                 if (!isDestroyed && foreground) {
-                                    if (result.isSuccess) {
+                                    val active = result.getOrNull()
+                                    if (active != null) {
                                         root.requestFocus()
-                                        openStation()
+                                        if (!signedIn || profile != active) openStation(active)
                                     } else {
                                         submit.isEnabled = true
                                         submit.text = if (register) "Создать профиль" else "Войти"
@@ -553,6 +599,23 @@ class MainActivity : Activity() {
                 } else false
             }
             wrap.gap(16)
+            if (previous != null) {
+                wrap.put(
+                    action(
+                        if (register) "Вернуться ко входу" else "Создать новый профиль",
+                        sage,
+                        pine,
+                    ) {
+                        if (!formBusy) {
+                            registrationRequested = !register
+                            showForm()
+                        }
+                    },
+                    -1,
+                    48,
+                )
+                wrap.gap(12)
+            }
             wrap.put(
                 label("Локальный вход   ·   Сессия на 24 часа", 12f, muted).apply {
                     gravity = Gravity.CENTER
@@ -634,9 +697,10 @@ class MainActivity : Activity() {
 
     private fun profileDialog() {
         AlertDialog.Builder(this)
-            .setTitle(account.owner)
+            .setTitle(profile?.name)
             .setMessage("Локальный профиль. При выходе история измерений сохранится на телефоне.")
             .setNegativeButton("Закрыть", null)
+            .setNeutralButton("Новый профиль") { _, _ -> signOut(register = true) }
             .setPositiveButton("Выйти") { _, _ -> signOut() }
             .show()
     }
@@ -1043,7 +1107,7 @@ class MainActivity : Activity() {
                     .show()
             }
         }
-        if (code == 12) {
+        if (code == 12 && signedIn) {
             val granted = results.firstOrNull() == PackageManager.PERMISSION_GRANTED
             prefs.edit().putBoolean("alerts", granted).apply()
             alarm = false
