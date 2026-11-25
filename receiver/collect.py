@@ -71,6 +71,8 @@ def store_reading(db, device, reading):
 
 
 def handle_line(db, port, device, line):
+    if line in (b"READY", b"SD BEGIN", b"SD END", b"SD ERROR"):
+        return
     try:
         reading = parse_frame(line)
         store_reading(db, device, reading)
@@ -95,8 +97,9 @@ def collect(db, port, device):
         for value in chunk:
             if value == 10:
                 if line and not oversized:
-                    handle_line(db, port, device, bytes(line).rstrip(b"\r"))
-                    next_ready = time.monotonic() + 1.0
+                    frame = bytes(line).rstrip(b"\r")
+                    handle_line(db, port, device, frame)
+                    next_ready = 0.0 if frame == b"SD BEGIN" else time.monotonic() + 1.0
                 line.clear()
                 oversized = False
             elif len(line) < 128:
