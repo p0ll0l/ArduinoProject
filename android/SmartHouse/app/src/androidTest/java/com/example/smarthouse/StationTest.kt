@@ -41,8 +41,15 @@ class StationTest {
         device.deleteSharedPreferences(tag + "local_account")
     }
 
-    private fun sample(at: Long, t: Double?, h: Double?, source: String = "mock") {
-        history.add(source, Reading(at, t, h, null, null, null, null))
+    private val source = "arduino:one"
+    private var nextId = 0
+
+    private fun sample(at: Long, t: Double?, h: Double?, deviceId: String = source) {
+        val reading = Reading(at, t, h, 620, 310)
+        history.saveArduino(
+            deviceId,
+            ArduinoPacket("1-${++nextId}", "reading", reading, hasDeviceTime = true),
+        )
     }
 
     @Test
@@ -128,77 +135,110 @@ class StationTest {
 
     @Test
     fun dailyStatsUseRawSamplesAndIncludeBothEndpoints() {
+        history.assignRoom(source, DEFAULT_ROOM.id, Long.MIN_VALUE)
+        val other = history.addRoom("Зал")
+        history.assignRoom("arduino:two", other.id, Long.MIN_VALUE)
         sample(now - DAY - 1, 90.0, 10.0)
         sample(now - DAY, 10.0, 20.0)
         sample(now - HOUR / 2, 20.0, 30.0)
         sample(now, 30.0, null)
         sample(now + 1, 100.0, 90.0)
-        sample(now - 100, 100.0, 99.0, "real")
-        val s = history.summary("mock", Metric.TEMP, Period.DAY_VIEW, now)
+        sample(now - 100, 100.0, 99.0, "arduino:two")
+        val s = history.summary(DEFAULT_ROOM.id, Metric.TEMP, Period.DAY_VIEW, now)
         assertEquals(3L, s.count)
         assertEquals(20.0, s.average!!, 0.00001)
         assertEquals(10.0, s.minimum!!, 0.0)
         assertEquals(30.0, s.maximum!!, 0.0)
         assertEquals(24, s.buckets.size)
         assertEquals(25.0, s.buckets.last()!!, 0.0)
-        assertEquals(2L, history.summary("mock", Metric.HUM, Period.DAY_VIEW, now).count)
+        assertEquals(2L, history.summary(DEFAULT_ROOM.id, Metric.HUM, Period.DAY_VIEW, now).count)
     }
 
     @Test
     fun weekIncludesPreviousDaysAndIgnoresMissingValues() {
+        history.assignRoom(source, DEFAULT_ROOM.id, Long.MIN_VALUE)
         sample(now - 7 * DAY - 1, 99.0, 20.0)
         sample(now - 7 * DAY, 14.0, 32.0)
         sample(now - 2 * DAY, 18.0, 50.0)
         sample(now, null, 61.0)
-        val week = history.summary("mock", Metric.HUM, Period.WEEK_VIEW, now)
+        val week = history.summary(DEFAULT_ROOM.id, Metric.HUM, Period.WEEK_VIEW, now)
         assertEquals(28, week.buckets.size)
         assertTrue(week.buckets.any { it == null })
         assertEquals(3L, week.count)
         assertEquals(143.0 / 3, week.average!!, 0.000001)
-        val day = history.summary("mock", Metric.TEMP, Period.DAY_VIEW, now)
+        val day = history.summary(DEFAULT_ROOM.id, Metric.TEMP, Period.DAY_VIEW, now)
         assertEquals(0L, day.count)
         assertNull(day.average)
     }
 
     @Test
-    fun demoSeedIsIdempotentAndSurvivesReopen() {
-        val mock = MockClimateSource(false, false)
-        history.prepareDemo(mock, now)
-        val before = history.summary(mock.sourceId, Metric.TEMP, Period.WEEK_VIEW, now)
-        assertTrue(before.count >= 671)
-        assertTrue(before.buckets.all { it != null })
-        history.prepareDemo(mock, now)
-        history.close()
-        history = History(device, tag)
-        assertEquals(before, history.summary(mock.sourceId, Metric.TEMP, Period.WEEK_VIEW, now))
-        assertEquals(0L, history.summary("arduino", Metric.TEMP, Period.WEEK_VIEW, now).count)
+    fun emptyHistoryHasNoGeneratedSamples() {
+        assertEquals(listOf(DEFAULT_ROOM), history.rooms())
+        assertNull(history.latest(DEFAULT_ROOM.id))
+        assertEquals(0L, history.summary(DEFAULT_ROOM.id, Metric.TEMP, Period.WEEK_VIEW, now).count)
     }
 
     @Test
-    fun mockDeliversConfirmedRelayAndBatteryMode() {
-        val received = mutableListOf<Reading>()
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            val mock = MockClimateSource(false, false)
-            mock.start(received::add)
-            mock.setRelay(true)
-            mock.battery = true
-            mock.refresh()
-            mock.stop()
-            mock.refresh()
-        }
-        assertEquals(3, received.size)
-        assertFalse(received.first().relay!!)
-        assertTrue(received[1].relay!!)
-        assertTrue(received.last().battery!!)
-        assertNull(received.last().coRaw)
+    fun moveKeepsCommittedAndLateOlderReadingsInThePreviousRoom() {
+        val bedroom = history.addRoom("Спальня")
+        history.assignRoom(source, DEFAULT_ROOM.id, now - HOUR)
+        sample(now - 3_000, 24.0, 40.0)
+        // Simulate a post-move frame committed before the room transaction reached SQLite.
+        sample(now + 1_000, 22.0, 50.0)
+        history.assignRoom(source, bedroom.id, now)
+        sample(now - 1_000, 25.0, 42.0)
+        sample(now + 2_000, 21.0, 52.0)
+        history.close()
+        history = History(device, tag)
+        assertEquals(bedroom.id, history.currentRoom(source))
+        assertEquals(
+            bedroom.id,
+            history.assignRoom(source, DEFAULT_ROOM.id, now + 3_000, onlyIfNew = true),
+        )
+        assertEquals(25.0, history.latest(DEFAULT_ROOM.id)?.temperature)
+        assertEquals(21.0, history.latest(bedroom.id)?.temperature)
+        assertEquals(
+            2L,
+            history.summary(DEFAULT_ROOM.id, Metric.TEMP, Period.DAY_VIEW, now + 3_000).count,
+        )
+        assertEquals(
+            2L,
+            history.summary(bedroom.id, Metric.TEMP, Period.DAY_VIEW, now + 3_000).count,
+        )
+    }
+
+    @Test
+    fun readingsBeforeInitialAssignmentOrWithoutClockStayUnassigned() {
+        history.assignRoom(source, DEFAULT_ROOM.id, now)
+        sample(now - 1, 23.0, 55.0)
+        val noClock =
+            ArduinoPacket(
+                "1-2",
+                "T:22.0;DT:NO_RTC",
+                Reading(now + 1, 22.0, null, 620, 310),
+                hasDeviceTime = false,
+            )
+        assertEquals(ArduinoSave.New(UNASSIGNED_ROOM.id), history.saveArduino(source, noClock))
+        val second = history.addRoom("  Зал  ")
+        history.assignRoom(source, second.id, now + 1)
+        assertEquals("Зал", second.name)
+        assertTrue(runCatching { history.addRoom("зал") }.isFailure)
+        assertEquals(
+            2L,
+            history.summary(UNASSIGNED_ROOM.id, Metric.TEMP, Period.DAY_VIEW, now + 2).count,
+        )
+        assertNull(history.latest(DEFAULT_ROOM.id))
+        assertNull(history.latest(second.id))
     }
 
     @Test
     fun arduinoHistoryKeepsRecordsByDeviceAndIdEvenWhenTimesMatch() {
-        val source = "arduino:one"
-        val reading = Reading(now, 24.5, null, 620, 310, null, null)
-        val original = ArduinoPacket("12-7", "original", reading)
-        assertEquals(ArduinoSave.NEW, history.saveArduino(source, original))
+        val bedroom = history.addRoom("Спальня")
+        history.assignRoom(source, DEFAULT_ROOM.id, Long.MIN_VALUE)
+        history.assignRoom("arduino:two", bedroom.id, Long.MIN_VALUE)
+        val reading = Reading(now, 24.5, null, 620, 310)
+        val original = ArduinoPacket("12-7", "original", reading, hasDeviceTime = true)
+        assertEquals(ArduinoSave.New(DEFAULT_ROOM.id), history.saveArduino(source, original))
         history.close()
         history = History(device, tag)
         assertEquals(
@@ -209,32 +249,58 @@ class StationTest {
             ArduinoSave.CONFLICT,
             history.saveArduino(source, original.copy(payload = "different")),
         )
-        assertEquals(ArduinoSave.NEW, history.saveArduino(source, original.copy(id = "12-8")))
-        assertEquals(ArduinoSave.NEW, history.saveArduino("arduino:two", original))
-        assertEquals(2L, history.summary(source, Metric.TEMP, Period.DAY_VIEW, now + 1000).count)
-        assertEquals(0L, history.summary(source, Metric.HUM, Period.DAY_VIEW, now + 1000).count)
-        assertEquals(0L, history.summary("demo.v1", Metric.TEMP, Period.DAY_VIEW, now + 1000).count)
-        assertEquals(reading, history.latestArduino(source))
+        assertEquals(
+            ArduinoSave.New(DEFAULT_ROOM.id),
+            history.saveArduino(source, original.copy(id = "12-8")),
+        )
+        assertEquals(ArduinoSave.New(bedroom.id), history.saveArduino("arduino:two", original))
+        assertEquals(
+            2L,
+            history.summary(DEFAULT_ROOM.id, Metric.TEMP, Period.DAY_VIEW, now + 1000).count,
+        )
+        assertEquals(
+            0L,
+            history.summary(DEFAULT_ROOM.id, Metric.HUM, Period.DAY_VIEW, now + 1000).count,
+        )
+        assertEquals(
+            1L,
+            history.summary(bedroom.id, Metric.TEMP, Period.DAY_VIEW, now + 1000).count,
+        )
+        assertEquals(reading, history.latest(DEFAULT_ROOM.id))
     }
 
     @Test
-    fun upgradesExistingDemoHistoryInPlace() {
+    fun upgradeShowsOldArduinoRecordsAndHidesFormerDemoHistory() {
         history.close()
-        val legacy = device.openOrCreateDatabase(tag, Context.MODE_PRIVATE, null)
-        legacy.use {
+        device.openOrCreateDatabase(tag, Context.MODE_PRIVATE, null).use {
             it.execSQL(
                 """CREATE TABLE samples(source TEXT NOT NULL, at INTEGER NOT NULL,
                 t REAL, h REAL, light INTEGER, co INTEGER, relay INTEGER, battery INTEGER,
                 PRIMARY KEY(source, at)) WITHOUT ROWID"""
             )
             it.execSQL(
-                "INSERT INTO samples(source, at, t, h) VALUES ('demo.v1', ?, 23.5, 50.0)",
+                "INSERT INTO samples(source, at, t, h) VALUES ('demo.v1', ?, 90.0, 50.0)",
                 arrayOf(now),
             )
-            it.version = 1
+            it.execSQL(
+                """CREATE TABLE arduino_samples(source TEXT NOT NULL, record_id TEXT NOT NULL,
+                at INTEGER NOT NULL, t REAL, h REAL, light INTEGER NOT NULL, co INTEGER NOT NULL,
+                payload TEXT NOT NULL, PRIMARY KEY(source, record_id))"""
+            )
+            it.execSQL(
+                "INSERT INTO arduino_samples VALUES (?, '1-1', ?, 23.5, 50.0, 620, 310, 'T:23.5;DT:2026-11-20 10:00:00')",
+                arrayOf(source, now),
+            )
+            it.execSQL(
+                "INSERT INTO arduino_samples VALUES (?, '1-2', ?, 22.5, 50.0, 620, 310, 'T:22.5;DT:NO_RTC')",
+                arrayOf(source, now),
+            )
+            it.version = 2
         }
         history = History(device, tag)
-        assertEquals(23.5, history.summary("demo.v1", Metric.TEMP, Period.DAY_VIEW, now).average)
-        assertNull(history.latestArduino("arduino:one"))
+        assertEquals(23.5, history.latest(DEFAULT_ROOM.id)?.temperature)
+        assertEquals(22.5, history.latest(UNASSIGNED_ROOM.id)?.temperature)
+        assertEquals(1L, history.summary(DEFAULT_ROOM.id, Metric.TEMP, Period.DAY_VIEW, now).count)
+        assertEquals(DEFAULT_ROOM.id, history.currentRoom(source))
     }
 }

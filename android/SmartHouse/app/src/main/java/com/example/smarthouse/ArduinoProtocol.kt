@@ -9,12 +9,19 @@ import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
 import java.util.Locale
 
-internal data class ArduinoPacket(val id: String, val payload: String, val reading: Reading)
+internal data class ArduinoPacket(
+    val id: String,
+    val payload: String,
+    val reading: Reading,
+    val hasDeviceTime: Boolean,
+)
 
-internal enum class ArduinoSave {
-    NEW,
-    REPEAT,
-    CONFLICT,
+internal sealed interface ArduinoSave {
+    data class New(val roomId: Long) : ArduinoSave
+
+    data object REPEAT : ArduinoSave
+
+    data object CONFLICT : ArduinoSave
 }
 
 internal class ArduinoRecordConflict :
@@ -50,15 +57,8 @@ internal object ArduinoProtocol {
         return ArduinoPacket(
             id,
             payload,
-            Reading(
-                time,
-                temp.toDoubleOrNull(),
-                humidity.toDoubleOrNull(),
-                lightValue,
-                coValue,
-                relay = null,
-                battery = null,
-            ),
+            Reading(time, temp.toDoubleOrNull(), humidity.toDoubleOrNull(), lightValue, coValue),
+            hasDeviceTime = date != "NO_RTC",
         )
     }
 
@@ -69,7 +69,7 @@ internal object ArduinoProtocol {
         clock: () -> Long,
         save: (ArduinoPacket) -> ArduinoSave,
         send: (String) -> Unit,
-        onSaved: (Reading) -> Unit,
+        onSaved: (RoomReading) -> Unit,
     ) {
         val line = ByteArray(MAX_LINE)
         var size = 0
@@ -102,7 +102,8 @@ internal object ArduinoProtocol {
                     val stored = save(packet)
                     if (stored == ArduinoSave.CONFLICT) throw ArduinoRecordConflict()
                     send("ACK:" + packet.id + "\n")
-                    if (stored == ArduinoSave.NEW) onSaved(packet.reading)
+                    if (stored is ArduinoSave.New)
+                        onSaved(RoomReading(stored.roomId, packet.reading))
                 } else if (size < line.size) {
                     line[size++] = byte
                 } else {

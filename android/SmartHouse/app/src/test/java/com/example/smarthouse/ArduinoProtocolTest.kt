@@ -21,8 +21,7 @@ class ArduinoProtocolTest {
         assertEquals(45.2, packet.reading.humidity)
         assertEquals(620, packet.reading.light)
         assertEquals(310, packet.reading.coRaw)
-        assertNull(packet.reading.battery)
-        assertNull(packet.reading.relay)
+        assertTrue(packet.hasDeviceTime)
     }
 
     @Test
@@ -32,6 +31,7 @@ class ArduinoProtocolTest {
         assertEquals(receivedAt, packet.reading.time)
         assertNull(packet.reading.temperature)
         assertNull(packet.reading.humidity)
+        assertFalse(packet.hasDeviceTime)
         assertEquals(1023, packet.reading.coRaw)
     }
 
@@ -63,7 +63,7 @@ class ArduinoProtocolTest {
             { receivedAt },
             save = {
                 calls.add("save:${it.id}")
-                if (count++ == 0) ArduinoSave.NEW else ArduinoSave.REPEAT
+                if (count++ == 0) ArduinoSave.New(DEFAULT_ROOM.id) else ArduinoSave.REPEAT
             },
             send = { calls.add(it) },
             onSaved = { calls.add("publish") },
@@ -89,7 +89,7 @@ class ArduinoProtocolTest {
             { receivedAt },
             save = {
                 saved.add(it.id)
-                ArduinoSave.NEW
+                ArduinoSave.New(DEFAULT_ROOM.id)
             },
             send = acknowledgements::add,
             onSaved = {},

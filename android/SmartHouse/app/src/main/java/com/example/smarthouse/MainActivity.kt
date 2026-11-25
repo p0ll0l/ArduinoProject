@@ -26,24 +26,20 @@ class MainActivity : Activity() {
     private val db: History
         get() = checkNotNull(history)
 
-    private lateinit var mock: MockClimateSource
     private var arduinoLink: ArduinoLink? = null
     private var arduinoAddress: String? = null
     private var arduinoName = "Arduino"
-    private val sourceId: String
-        get() = arduinoAddress?.let { "arduino:$it" } ?: mock.sourceId
-
-    private val isDemo: Boolean
-        get() = arduinoAddress == null
-
-    private val sourceLabel: String
-        get() = if (isDemo) "Демостанция" else arduinoName
+    private var roomList = listOf(DEFAULT_ROOM, UNASSIGNED_ROOM)
+    private var selectedRoom = DEFAULT_ROOM
+    private var assignedRoomId: Long? = null
+    private var roomsLoaded = false
+    private var roomChangePending = false
 
     private val bluetooth: BluetoothAdapter?
         get() = getSystemService(BluetoothManager::class.java)?.adapter
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var connectionStatus = "Подключаемся к Arduino…"
+    private var connectionStatus = "Arduino не подключён"
     private var updateConnection: ((String) -> Unit)? = null
     private val worker = Executors.newSingleThreadExecutor()
     private val prefs
@@ -72,7 +68,7 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT < 33) return
         systemBack?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
         systemBack = null
-        if (signedIn && tab != 0) {
+        if (signedIn && roomsLoaded && tab != 0) {
             val callback =
                 android.window.OnBackInvokedCallback {
                     tab = 0
@@ -174,11 +170,6 @@ class MainActivity : Activity() {
             closeProfile()
             profile = active
             history = History(this, active.databaseName)
-            mock =
-                MockClimateSource(
-                    prefs.getBoolean("battery", false),
-                    prefs.getBoolean("relay", false),
-                )
             arduinoAddress = prefs.getString("arduinoAddress", null)
             arduinoName = prefs.getString("arduinoName", null) ?: "Arduino"
         }
@@ -197,6 +188,11 @@ class MainActivity : Activity() {
         last = null
         stats = null
         alarm = false
+        roomsLoaded = false
+        roomChangePending = false
+        roomList = listOf(DEFAULT_ROOM, UNASSIGNED_ROOM)
+        selectedRoom = DEFAULT_ROOM
+        assignedRoomId = null
         if (previous != null) {
             worker.execute { previous.close() }
             getSystemService(NotificationManager::class.java).cancel(11)
@@ -206,7 +202,6 @@ class MainActivity : Activity() {
     private fun stopSource() {
         generation++
         mainHandler.removeCallbacksAndMessages(null)
-        if (::mock.isInitialized) mock.stop()
         arduinoLink?.stop()
         arduinoLink = null
     }
@@ -215,33 +210,202 @@ class MainActivity : Activity() {
         stopSource()
         val turn = generation
         val address = arduinoAddress
-        val activeSource = sourceId
         val activeHistory = db
-        val simulator = mock
-        connectionStatus = "Подключаемся к Arduino…"
-        drawStation()
+        val roomId = prefs.getLong("selectedRoom", DEFAULT_ROOM.id)
+        val activeSource = address?.let { "arduino:$it" }
+        roomsLoaded = false
+        roomChangePending = false
+        connectionStatus =
+            if (address == null) "Arduino не подключён" else "Подключаемся к Arduino…"
+        root.removeAllViews()
+        syncBackNavigation()
+        updateLive = null
+        updatePlot = null
+        updateConnection = null
+        with(ui) { root.put(label("Загружаем комнаты…", 16f, muted).apply { pad(20, 28) }) }
         worker.execute {
-            val saved = runCatching {
-                if (address == null) {
-                    activeHistory.prepareDemo(simulator, System.currentTimeMillis())
-                    null
-                } else activeHistory.latestArduino(activeSource)
+            val prepared = runCatching {
+                val rooms = activeHistory.rooms() + UNASSIGNED_ROOM
+                val selected = rooms.firstOrNull { it.id == roomId } ?: DEFAULT_ROOM
+                val assigned =
+                    activeSource?.let {
+                        val target =
+                            if (selected.id == UNASSIGNED_ROOM.id) DEFAULT_ROOM else selected
+                        activeHistory.assignRoom(
+                            it,
+                            target.id,
+                            System.currentTimeMillis(),
+                            onlyIfNew = true,
+                        )
+                    }
+                Triple(rooms, selected, assigned)
             }
             runOnUiThread {
                 if (!isCurrent(turn)) return@runOnUiThread
-                if (saved.isFailure) {
+                val state = prepared.getOrNull()
+                if (state == null) {
                     setConnectionMessage("Не удалось открыть историю датчиков.")
+                    drawStation()
                     return@runOnUiThread
                 }
-                val reading = saved.getOrNull()
-                if (reading != null && reading.time >= (last?.time ?: Long.MIN_VALUE)) {
-                    last = reading
-                    updateLive?.invoke(reading)
+                val (rooms, selected, assigned) = state
+                if (selectedRoom != selected) {
+                    last = null
+                    stats = null
                 }
-                if (address == null) mock.start { receive(it, demo = true) }
-                else connectArduino(turn, address, activeSource)
+                roomList = rooms
+                selectedRoom = selected
+                assignedRoomId = assigned
+                roomsLoaded = true
+                drawStation()
+                loadLatest()
+                if (address != null && activeSource != null)
+                    connectArduino(turn, address, activeSource)
             }
         }
+    }
+
+    private fun loadLatest() {
+        val turn = generation
+        val room = selectedRoom
+        val activeHistory = db
+        worker.execute {
+            val latest = runCatching { activeHistory.latest(room.id) }.getOrNull()
+            runOnUiThread {
+                if (
+                    latest != null &&
+                        isCurrent(turn) &&
+                        selectedRoom == room &&
+                        latest.time >= (last?.time ?: Long.MIN_VALUE)
+                ) {
+                    last = latest
+                    updateLive?.invoke(latest)
+                }
+            }
+        }
+    }
+
+    private fun selectRoom(room: Room) {
+        selectedRoom = room
+        prefs.edit().putLong("selectedRoom", room.id).apply()
+        last = null
+        stats = null
+        request++
+        drawStation()
+        loadLatest()
+    }
+
+    private fun chooseRoom() {
+        if (!roomsLoaded || roomChangePending) return
+        val rooms = roomList
+        AlertDialog.Builder(this)
+            .setTitle("Комнаты")
+            .setSingleChoiceItems(
+                rooms.map(Room::name).toTypedArray(),
+                rooms.indexOf(selectedRoom),
+            ) { dialog, index ->
+                dialog.dismiss()
+                authorized { selectRoom(rooms[index]) }
+            }
+            .setPositiveButton("Добавить комнату") { _, _ -> authorized { addRoom() } }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun addRoom() {
+        val name =
+            EditText(this).apply {
+                hint = "Например, спальня или зал"
+                setSingleLine()
+                filters = arrayOf(android.text.InputFilter.LengthFilter(40))
+            }
+        val dialog =
+            AlertDialog.Builder(this)
+                .setTitle("Новая комната")
+                .setView(name)
+                .setPositiveButton("Добавить", null)
+                .setNegativeButton("Отмена", null)
+                .create()
+        dialog.setOnShowListener {
+            val submit = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            submit.setOnClickListener {
+                authorized {
+                    val roomName = name.text.toString()
+                    val activeHistory = db
+                    val activeProfile = profile
+                    submit.isEnabled = false
+                    worker.execute {
+                        val result = runCatching { activeHistory.addRoom(roomName) }
+                        runOnUiThread {
+                            if (!foreground || !signedIn || profile != activeProfile)
+                                return@runOnUiThread
+                            val room = result.getOrNull()
+                            if (room == null) {
+                                name.error =
+                                    (result.exceptionOrNull() as? IllegalArgumentException)?.message
+                                        ?: "Не удалось добавить комнату."
+                                submit.isEnabled = true
+                            } else {
+                                roomList =
+                                    (roomList.filter { it.id != UNASSIGNED_ROOM.id } +
+                                            room +
+                                            UNASSIGNED_ROOM)
+                                        .distinctBy(Room::id)
+                                dialog.dismiss()
+                                selectRoom(room)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun confirmRoomMove() {
+        val address = arduinoAddress ?: return
+        val target = selectedRoom
+        if (target.id == UNASSIGNED_ROOM.id || target.id == assignedRoomId || roomChangePending)
+            return
+        AlertDialog.Builder(this)
+            .setTitle("Перенести Arduino в «${target.name}»?")
+            .setMessage(
+                "Подтверди после физического переноса. Показания со временем до переноса останутся в прежней комнате."
+            )
+            .setPositiveButton("Перенести") { _, _ ->
+                authorized {
+                    val activeHistory = db
+                    val turn = generation
+                    val movedAt = System.currentTimeMillis()
+                    roomChangePending = true
+                    drawStation()
+                    worker.execute {
+                        val result = runCatching {
+                            activeHistory.assignRoom("arduino:$address", target.id, movedAt)
+                        }
+                        runOnUiThread {
+                            if (!isCurrent(turn)) return@runOnUiThread
+                            roomChangePending = false
+                            val assigned = result.getOrNull()
+                            if (assigned != null) {
+                                assignedRoomId = assigned
+                                alarm = false
+                            } else {
+                                Toast.makeText(
+                                        this,
+                                        "Не удалось изменить комнату Arduino.",
+                                        Toast.LENGTH_LONG,
+                                    )
+                                    .show()
+                            }
+                            drawStation()
+                            loadLatest()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
     private fun isCurrent(turn: Int): Boolean = foreground && signedIn && generation == turn
@@ -290,8 +454,12 @@ class MainActivity : Activity() {
                     },
                     onReading = { reading ->
                         if (isCurrent(turn)) {
-                            setConnectionMessage("Принимаем данные Arduino")
-                            receive(reading, demo = false)
+                            setConnectionMessage(
+                                if (reading.roomId == UNASSIGNED_ROOM.id)
+                                    "Принимаем данные Arduino. Пакет в разделе «Без комнаты»."
+                                else "Принимаем данные Arduino"
+                            )
+                            receive(reading)
                         }
                     },
                     onDisconnected = { message, retry ->
@@ -381,21 +549,20 @@ class MainActivity : Activity() {
         startSource()
     }
 
-    private fun receive(r: Reading, demo: Boolean) {
+    private fun receive(sample: RoomReading) {
         if (!signedIn || !foreground) return
         if (account.activeProfile() != profile) {
             signOut()
             return
         }
-        if (demo) {
-            val activeHistory = db
-            val activeSource = sourceId
-            worker.execute { activeHistory.add(activeSource, r) }
+        val r = sample.reading
+        if (sample.roomId == assignedRoomId && System.currentTimeMillis() - r.time in 0..10_000) {
+            checkThreshold(r)
         }
+        if (sample.roomId != selectedRoom.id) return
         if (r.time >= (last?.time ?: Long.MIN_VALUE)) {
             last = r
             updateLive?.invoke(r)
-            if (demo || System.currentTimeMillis() - r.time in 0..10_000) checkThreshold(r)
         }
         val interval = if ((stats?.count ?: 0L) == 0L) 2_000 else 30_000
         if (tab == 1 && SystemClock.elapsedRealtime() - lastQuery >= interval) fetch()
@@ -423,7 +590,7 @@ class MainActivity : Activity() {
             val n =
                 Notification.Builder(this, "climate")
                     .setSmallIcon(R.drawable.brand_icon)
-                    .setContentTitle("$sourceLabel • превышен порог")
+                    .setContentTitle("$arduinoName • превышен порог")
                     .setContentText(number(r.temperature) + " °C  ·  " + number(r.humidity) + " %")
                     .setContentIntent(open)
                     .setAutoCancel(true)
@@ -437,13 +604,13 @@ class MainActivity : Activity() {
         val number = ++request
         val currentMetric = metric
         val currentPeriod = period
-        val activeSource = sourceId
+        val roomId = selectedRoom.id
         val activeHistory = db
         lastQuery = SystemClock.elapsedRealtime()
         worker.execute {
             val result =
                 activeHistory.summary(
-                    activeSource,
+                    roomId,
                     currentMetric,
                     currentPeriod,
                     System.currentTimeMillis(),
@@ -652,6 +819,17 @@ class MainActivity : Activity() {
             root.put(scroll, -1, 0, 1f)
             body = col().apply { pad(18, 18) }
             scroll.addView(body)
+            val roomBar = row()
+            roomBar.put(label("Комната: ${selectedRoom.name}", 14f, pine, true), 0, -2, 1f)
+            roomBar.gap(10)
+            roomBar.put(
+                action("Комнаты", sage, pine) { authorized { chooseRoom() } }
+                    .apply { isEnabled = roomsLoaded && !roomChangePending },
+                -2,
+                48,
+            )
+            body.put(roomBar)
+            body.gap(12)
             when (tab) {
                 0 -> home()
                 1 -> analytics()
@@ -715,20 +893,11 @@ class MainActivity : Activity() {
             body.gap(4)
             body.put(serif("Обзор", 32f))
             body.gap(14)
-            body.put(
-                hero("Гостиная", "МОЙ ДОМ", if (isDemo) "●  Демостанция" else "Arduino"),
-                -1,
-                126,
-            )
+            body.put(hero(selectedRoom.name, "МОЙ ДОМ", "Arduino"), -1, 126)
             body.gap(18)
             val section = row()
-            section.put(
-                label(if (isDemo) "Сейчас" else "Последний замер", 20f, ink, true),
-                0,
-                -2,
-                1f,
-            )
-            val time = label(if (isDemo) "Получаем данные…" else "—", 12f, muted)
+            section.put(label("Последний замер", 20f, ink, true), 0, -2, 1f)
+            val time = label("—", 12f, muted)
             section.put(time, -2)
             body.put(section)
             body.gap(9)
@@ -772,27 +941,27 @@ class MainActivity : Activity() {
             metrics.gap(10)
             metrics.put(hTile, 0, -2, 1f)
             body.put(metrics)
+            val emptyReadings =
+                label(
+                    if (selectedRoom.id == UNASSIGNED_ROOM.id)
+                        "Здесь появятся пакеты без точного времени или назначения."
+                    else "В этой комнате пока нет показаний.",
+                    13f,
+                    muted,
+                )
+            body.gap(8)
+            body.put(emptyReadings)
             body.gap(18)
             val head = row()
             head.put(label("Оборудование", 20f, ink, true), 0, -2, 1f)
             body.put(head)
             body.gap(9)
             val tile = panel().apply { pad(14) }
-            val mode = label("—", 13f, pine, true)
-            val relay = label("—", 13f, pine, true)
-            if (isDemo) {
-                tile.put(equipmentRow("bolt", "Питание", "Источник станции", mode))
-                tile.gap(12)
-                tile.rule()
-                tile.gap(12)
-                tile.put(equipmentRow("chip", "Реле", "Демонстрационное", relay))
-            } else {
-                tile.put(equipmentRow("chip", sourceLabel, "Bluetooth Classic"))
-                tile.gap(8)
-                val status = label(connectionStatus, 13f, muted)
-                tile.put(status)
-                updateConnection = { status.text = it }
-            }
+            tile.put(equipmentRow("chip", arduinoName, "Bluetooth Classic"))
+            tile.gap(8)
+            val status = label(connectionStatus, 13f, muted)
+            tile.put(status)
+            updateConnection = { status.text = it }
             tile.setOnClickListener {
                 authorized {
                     tab = 2
@@ -801,19 +970,16 @@ class MainActivity : Activity() {
             }
             body.put(tile)
             updateLive = { r ->
-                time.text = dateText(r.time, if (isDemo) "HH:mm:ss" else "d MMM, HH:mm:ss")
+                time.text = dateText(r.time, "d MMM, HH:mm:ss")
                 t.text = r.temperature?.let { number(it) + " °C" } ?: "—"
                 h.text = r.humidity?.let { number(it) + " %" } ?: "—"
-                if (isDemo) {
-                    mode.text = if (r.battery == true) "Аккумулятор" else "Сеть"
-                    relay.text = if (r.relay == true) "Включено" else "Выключено"
-                }
+                emptyReadings.visibility = View.GONE
             }
         }
 
     private fun analytics() =
         with(ui) {
-            body.put(small(if (isDemo) "ДЕМОСТАНЦИЯ" else "ARDUINO"))
+            body.put(small("ARDUINO"))
             body.gap(4)
             body.put(serif("История", 32f))
             body.gap(14)
@@ -902,8 +1068,9 @@ class MainActivity : Activity() {
                 plot.invalidate()
                 plot.onSelect = { index ->
                     hint.text =
-                        if (index == null) caption
-                        else
+                        if (index == null) {
+                            if (s.count > 0) caption else "За этот период ещё нет показаний"
+                        } else
                             dateText(
                                 s.start + index * (s.end - s.start) / s.buckets.size,
                                 "d MMM, HH:mm",
@@ -921,86 +1088,54 @@ class MainActivity : Activity() {
             body.put(serif("Устройство", 32f))
             body.gap(14)
             val info = panel(sage, 19, null)
-            if (isDemo) {
-                info.put(equipmentRow("chip", "Демостанция", "Arduino Nano  ·  DHT22"))
-                info.gap(12)
-                info.put(
-                    label("Показания и ответы реле создаёт симулятор на телефоне.", 14f, muted)
-                )
-            } else {
-                info.put(equipmentRow("chip", sourceLabel, "Bluetooth Classic  ·  SPP"))
-                info.gap(12)
-                val status = label(connectionStatus, 14f, muted)
-                info.put(status)
-                updateConnection = { status.text = it }
+            val assignedRoom = roomList.firstOrNull { it.id == assignedRoomId }
+            info.put(equipmentRow("chip", arduinoName, "Bluetooth Classic  ·  SPP"))
+            info.gap(12)
+            val status = label(connectionStatus, 14f, muted)
+            info.put(status)
+            updateConnection = { status.text = it }
+            if (assignedRoom != null) {
+                info.gap(8)
+                info.put(label("Arduino находится в комнате «${assignedRoom.name}»", 14f, pine))
             }
             info.gap(12)
             info.put(
-                action(if (isDemo) "Подключить Arduino" else "Выбрать Arduino") {
-                    authorized { chooseArduino() }
-                }
+                action(if (arduinoAddress == null) "Подключить Arduino" else "Выбрать Arduino") {
+                        authorized { chooseArduino() }
+                    }
+                    .apply { isEnabled = roomsLoaded && !roomChangePending }
             )
-            if (!isDemo) {
+            if (arduinoAddress != null) {
+                if (
+                    assignedRoom != null &&
+                        selectedRoom != UNASSIGNED_ROOM &&
+                        selectedRoom != assignedRoom
+                ) {
+                    info.gap(8)
+                    info.put(
+                        action("Перенести Arduino в эту комнату", Color.WHITE, pine) {
+                                authorized { confirmRoomMove() }
+                            }
+                            .apply { isEnabled = roomsLoaded && !roomChangePending }
+                    )
+                }
                 info.gap(8)
                 info.put(
                     action("Переподключиться", Color.WHITE, pine) { authorized { startSource() } }
+                        .apply { isEnabled = !roomChangePending }
                 )
                 info.gap(8)
                 info.put(
-                    action("Перейти в деморежим", Color.WHITE, pine) {
-                        authorized { changeStation(null) }
-                    }
+                    action("Отключить Arduino", Color.WHITE, pine) {
+                            authorized { changeStation(null) }
+                        }
+                        .apply { isEnabled = !roomChangePending }
                 )
             }
             body.put(info)
             body.gap(18)
-            var renderRelay: ((Boolean) -> Unit)? = null
-            if (isDemo) {
-                body.put(label("Управление", 20f, ink, true))
-                body.gap(9)
-                val controls = panel()
-                val sw =
-                    Switch(this@MainActivity).apply {
-                        contentDescription = "Демонстрационное реле"
-                        isChecked = prefs.getBoolean("relay", false)
-                    }
-                controls.put(equipmentRow("wave", "Реле", "Имитировать переключение", sw))
-                controls.gap(13)
-                controls.rule()
-                controls.gap(13)
-                controls.put(label("Источник питания", 14f, ink, true))
-                controls.gap(8)
-                controls.put(
-                    tabs(listOf("Сеть", "Аккумулятор"), if (mock.battery) 1 else 0) { i ->
-                        authorized {
-                            mock.battery = i == 1
-                            prefs.edit().putBoolean("battery", mock.battery).apply()
-                            mock.refresh()
-                            drawStation()
-                        }
-                    }
-                )
-                controls.gap(8)
-                controls.put(
-                    label(
-                        if (mock.battery) "Измерение раз в минуту"
-                        else "Измерение каждые 2 секунды",
-                        12.5f,
-                        muted,
-                    )
-                )
-                body.put(controls)
-                sw.setOnCheckedChangeListener { _, on ->
-                    authorized {
-                        mock.setRelay(on)
-                        prefs.edit().putBoolean("relay", on).apply()
-                    }
-                }
-                renderRelay = { on -> sw.isChecked = on }
-                body.gap(16)
-            }
             val extra = panel()
-            extra.put(label("Дополнительные датчики", 16f, ink, true))
+            extra.put(label("Датчики выбранной комнаты", 16f, ink, true))
             extra.gap(10)
             val extraValue = label("—", 13f, muted)
             extra.put(extraValue)
@@ -1038,7 +1173,6 @@ class MainActivity : Activity() {
                         (r.light?.toString() ?: "—") +
                         " / 1023    ·    CO: " +
                         (r.coRaw?.let { "$it / 1023" } ?: "датчик отключён")
-                r.relay?.let { renderRelay?.invoke(it) }
             }
         }
 
@@ -1118,7 +1252,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Platform back dispatch")
     override fun onBackPressed() {
-        if (signedIn && tab != 0) {
+        if (signedIn && roomsLoaded && tab != 0) {
             tab = 0
             drawStation()
         } else super.onBackPressed()

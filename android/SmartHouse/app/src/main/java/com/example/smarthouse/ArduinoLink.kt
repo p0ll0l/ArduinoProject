@@ -20,7 +20,7 @@ internal class ArduinoLink(
     private val sourceId: String,
     private val databaseName: String,
     private val onConnected: () -> Unit,
-    private val onReading: (Reading) -> Unit,
+    private val onReading: (RoomReading) -> Unit,
     private val onDisconnected: (String, Boolean) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
