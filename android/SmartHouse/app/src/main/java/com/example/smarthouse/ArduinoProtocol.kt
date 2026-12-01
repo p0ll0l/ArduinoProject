@@ -101,9 +101,13 @@ internal object ArduinoProtocol {
                     if (packet == null) continue
                     val stored = save(packet)
                     if (stored == ArduinoSave.CONFLICT) throw ArduinoRecordConflict()
-                    send("ACK:" + packet.id + "\n")
-                    if (stored is ArduinoSave.New)
-                        onSaved(RoomReading(stored.roomId, packet.reading))
+                    try {
+                        send("ACK:" + packet.id + "\n")
+                    } finally {
+                        // The reading is already stored even if the connection drops during ACK.
+                        if (stored is ArduinoSave.New)
+                            onSaved(RoomReading(stored.roomId, packet.reading))
+                    }
                 } else if (size < line.size) {
                     line[size++] = byte
                 } else {

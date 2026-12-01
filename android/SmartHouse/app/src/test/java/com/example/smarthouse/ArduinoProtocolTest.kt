@@ -99,6 +99,39 @@ class ArduinoProtocolTest {
     }
 
     @Test
+    fun publishesSavedReadingWhenAcknowledgementFailsAndSkipsTheRetry() {
+        val roomId = 42L
+        val readings = mutableListOf<RoomReading>()
+        val disconnect = IOException("Bluetooth disconnected while sending ACK")
+        val savedIds = mutableSetOf<String>()
+        var ackAttempts = 0
+
+        fun receiveFrame() {
+            ArduinoProtocol.receive(
+                (live + "\n").byteInputStream(),
+                zone,
+                { receivedAt },
+                save = { packet ->
+                    if (savedIds.add(packet.id)) ArduinoSave.New(roomId) else ArduinoSave.REPEAT
+                },
+                send = { ack ->
+                    assertEquals("ACK:12-7\n", ack)
+                    if (++ackAttempts == 1) throw disconnect
+                },
+                onSaved = readings::add,
+            )
+        }
+
+        assertSame(disconnect, assertThrows(IOException::class.java, ::receiveFrame))
+        val reading = checkNotNull(ArduinoProtocol.parse(live, receivedAt, zone)).reading
+        assertEquals(listOf(RoomReading(roomId, reading)), readings)
+
+        receiveFrame()
+        assertEquals(2, ackAttempts)
+        assertEquals(listOf(RoomReading(roomId, reading)), readings)
+    }
+
+    @Test
     fun leavesConflictingOrUnsavedRecordUnacknowledged() {
         val outgoing = mutableListOf<String>()
         for (save in
