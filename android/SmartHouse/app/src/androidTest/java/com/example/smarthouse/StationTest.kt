@@ -6,6 +6,8 @@ import android.content.SharedPreferences
 import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
@@ -205,6 +207,45 @@ class StationTest {
             2L,
             history.summary(bedroom.id, Metric.TEMP, Period.DAY_VIEW, now + 3_000).count,
         )
+    }
+
+    @Test
+    fun latePacketsUseTheRoomAtCaptureTimeAcrossTwoMoves() {
+        val bedroom = history.addRoom("Спальня")
+        val hall = history.addRoom("Зал")
+        val start = Instant.parse("2026-11-17T17:30:00Z").toEpochMilli()
+        history.assignRoom(source, DEFAULT_ROOM.id, start)
+        history.assignRoom(source, bedroom.id, start + 15_000)
+        history.assignRoom(source, hall.id, start + 20_000)
+
+        val livingRoomPacket = "DATA:12-1;T:21.0;H:45.0;L:620;CO:310;DT:2026-11-17 17:30:14"
+        val bedroomPacket = "DATA:12-2;T:22.0;H:45.0;L:620;CO:310;DT:2026-11-17 17:30:15"
+        val hallPacket = "DATA:12-3;T:23.0;H:45.0;L:620;CO:310;DT:2026-11-17 17:30:20"
+        val wire =
+            listOf(hallPacket, livingRoomPacket, bedroomPacket, livingRoomPacket)
+                .joinToString(separator = "\n", postfix = "\n")
+        val receivedAt = start + 30_000
+        val acknowledgements = mutableListOf<String>()
+        val publishedRooms = mutableListOf<Long>()
+        ArduinoProtocol.receive(
+            wire.byteInputStream(),
+            ZoneOffset.UTC,
+            { receivedAt },
+            save = { history.saveArduino(source, it) },
+            send = acknowledgements::add,
+            onSaved = { publishedRooms.add(it.roomId) },
+        )
+
+        assertEquals(
+            listOf("ACK:12-3\n", "ACK:12-1\n", "ACK:12-2\n", "ACK:12-1\n"),
+            acknowledgements,
+        )
+        assertEquals(listOf(hall.id, DEFAULT_ROOM.id, bedroom.id), publishedRooms)
+        for ((room, temperature) in listOf(DEFAULT_ROOM to 21.0, bedroom to 22.0, hall to 23.0)) {
+            val summary = history.summary(room.id, Metric.TEMP, Period.DAY_VIEW, receivedAt)
+            assertEquals(1L, summary.count)
+            assertEquals(temperature, summary.average)
+        }
     }
 
     @Test
