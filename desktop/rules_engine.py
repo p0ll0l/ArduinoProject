@@ -84,18 +84,19 @@ def condition_matches(text: str, value: float) -> bool:
     """Выполняется ли условие при текущем показании датчика
 
     Битое условие считается невыполненным: лучше не включить прибор
-    чем включить его по ошибке в данных.
+    чем включить его по ошибке в данных. То же для отсутствующего
+    показания (плата передаёт NA, если датчик отказал): value=None.
     """
     try:
         return parse_condition(text).contains(float(value))
-    except ValueError:
+    except (ValueError, TypeError):
         return False
 
 
 def rule_matches(rule: dict, sensors: dict, time_of_day: str) -> bool:
     """Все ли условия правила выполнены при текущих показаниях"""
     for key in NUMERIC_KEYS:
-        if rule.get(key) and not condition_matches(rule[key], sensors[key]):
+        if rule.get(key) and not condition_matches(rule[key], sensors.get(key)):
             return False
     if rule.get("time_of_day") and rule["time_of_day"] != time_of_day:
         return False
