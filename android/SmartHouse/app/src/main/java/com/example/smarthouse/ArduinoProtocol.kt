@@ -13,8 +13,9 @@ internal data class ArduinoPacket(
     val id: String,
     val payload: String,
     val reading: Reading,
-    val hasDeviceTime: Boolean,
-)
+) {
+    val hasDeviceTime get() = reading.hasDeviceTime
+}
 
 internal sealed interface ArduinoSave {
     data class New(val roomId: Long) : ArduinoSave
@@ -57,8 +58,10 @@ internal object ArduinoProtocol {
         return ArduinoPacket(
             id,
             payload,
-            Reading(time, temp.toDoubleOrNull(), humidity.toDoubleOrNull(), lightValue, coValue),
-            hasDeviceTime = date != "NO_RTC",
+            Reading(
+                time, temp.toDoubleOrNull(), humidity.toDoubleOrNull(), lightValue, coValue,
+                hasDeviceTime = date != "NO_RTC",
+            ),
         )
     }
 

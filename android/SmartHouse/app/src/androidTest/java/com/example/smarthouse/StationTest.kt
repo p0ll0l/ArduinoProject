@@ -50,7 +50,7 @@ class StationTest {
         val reading = Reading(at, t, h, 620, 310)
         history.saveArduino(
             deviceId,
-            ArduinoPacket("1-${++nextId}", "reading", reading, hasDeviceTime = true),
+            ArduinoPacket("1-${++nextId}", "reading", reading),
         )
     }
 
@@ -256,8 +256,7 @@ class StationTest {
             ArduinoPacket(
                 "1-2",
                 "T:22.0;DT:NO_RTC",
-                Reading(now + 1, 22.0, null, 620, 310),
-                hasDeviceTime = false,
+                Reading(now + 1, 22.0, null, 620, 310, hasDeviceTime = false),
             )
         assertEquals(ArduinoSave.New(UNASSIGNED_ROOM.id), history.saveArduino(source, noClock))
         val second = history.addRoom("  Зал  ")
@@ -270,6 +269,9 @@ class StationTest {
         )
         assertNull(history.latest(DEFAULT_ROOM.id))
         assertNull(history.latest(second.id))
+        val latest = checkNotNull(history.latest(UNASSIGNED_ROOM.id))
+        assertEquals(now + 1, latest.time)
+        assertFalse(latest.hasDeviceTime)
     }
 
     @Test
@@ -278,7 +280,7 @@ class StationTest {
         history.assignRoom(source, DEFAULT_ROOM.id, Long.MIN_VALUE)
         history.assignRoom("arduino:two", bedroom.id, Long.MIN_VALUE)
         val reading = Reading(now, 24.5, null, 620, 310)
-        val original = ArduinoPacket("12-7", "original", reading, hasDeviceTime = true)
+        val original = ArduinoPacket("12-7", "original", reading)
         assertEquals(ArduinoSave.New(DEFAULT_ROOM.id), history.saveArduino(source, original))
         history.close()
         history = History(device, tag)
@@ -341,6 +343,8 @@ class StationTest {
         history = History(device, tag)
         assertEquals(23.5, history.latest(DEFAULT_ROOM.id)?.temperature)
         assertEquals(22.5, history.latest(UNASSIGNED_ROOM.id)?.temperature)
+        assertTrue(checkNotNull(history.latest(DEFAULT_ROOM.id)).hasDeviceTime)
+        assertFalse(checkNotNull(history.latest(UNASSIGNED_ROOM.id)).hasDeviceTime)
         assertEquals(1L, history.summary(DEFAULT_ROOM.id, Metric.TEMP, Period.DAY_VIEW, now).count)
         assertEquals(DEFAULT_ROOM.id, history.currentRoom(source))
     }

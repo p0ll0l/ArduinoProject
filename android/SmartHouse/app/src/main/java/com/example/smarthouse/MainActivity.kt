@@ -591,7 +591,12 @@ class MainActivity : Activity() {
                 Notification.Builder(this, "climate")
                     .setSmallIcon(R.drawable.brand_icon)
                     .setContentTitle("$arduinoName • превышен порог")
-                    .setContentText(number(r.temperature) + " °C  ·  " + number(r.humidity) + " %")
+                    .setContentText(
+                        listOfNotNull(
+                            r.temperature?.let { readingValue(it, Metric.TEMP.unit) },
+                            r.humidity?.let { readingValue(it, Metric.HUM.unit) },
+                        ).joinToString(" / ")
+                    )
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .build()
@@ -895,11 +900,9 @@ class MainActivity : Activity() {
             body.gap(14)
             body.put(hero(selectedRoom.name, "МОЙ ДОМ", "Arduino"), -1, 126)
             body.gap(18)
-            val section = row()
-            section.put(label("Последний замер", 20f, ink, true), 0, -2, 1f)
+            body.put(label("Последний замер", 20f, ink, true))
             val time = label("—", 12f, muted)
-            section.put(time, -2)
-            body.put(section)
+            body.put(time)
             body.gap(9)
             val metrics = row()
             fun metricCard(m: Metric): Pair<LinearLayout, TextView> {
@@ -970,9 +973,16 @@ class MainActivity : Activity() {
             }
             body.put(tile)
             updateLive = { r ->
-                time.text = dateText(r.time, "d MMM, HH:mm:ss")
-                t.text = r.temperature?.let { number(it) + " °C" } ?: "—"
-                h.text = r.humidity?.let { number(it) + " %" } ?: "—"
+                val timestamp = dateText(r.time, "d MMM, HH:mm:ss")
+                time.text =
+                    if (r.hasDeviceTime) timestamp
+                    else "Время замера неизвестно. Принято $timestamp"
+                t.text = readingValue(r.temperature, Metric.TEMP.unit)
+                h.text = readingValue(r.humidity, Metric.HUM.unit)
+                tTile.contentDescription =
+                    "Температура ${r.temperature?.let { t.text } ?: "недоступна"}. Открыть историю"
+                hTile.contentDescription =
+                    "Влажность ${r.humidity?.let { h.text } ?: "недоступна"}. Открыть историю"
                 emptyReadings.visibility = View.GONE
             }
         }
@@ -1060,7 +1070,7 @@ class MainActivity : Activity() {
                     dateText(s.start, "d MMM, HH:mm") + " — " + dateText(s.end, "d MMM, HH:mm")
                 hint.text = if (s.count > 0) caption else "За этот период ещё нет показаний"
                 listOf(s.minimum, s.average, s.maximum).forEachIndexed { i, v ->
-                    outputs[i].text = number(v) + " " + metric.unit
+                    outputs[i].text = readingValue(v, metric.unit)
                 }
                 count.text = "Измерений за период: " + s.count
                 plot.summary = s
@@ -1074,7 +1084,7 @@ class MainActivity : Activity() {
                             dateText(
                                 s.start + index * (s.end - s.start) / s.buckets.size,
                                 "d MMM, HH:mm",
-                            ) + "   ·   " + number(s.buckets[index]) + " " + metric.unit
+                            ) + "   ·   " + readingValue(s.buckets[index], metric.unit)
                 }
             }
             stats?.let { updatePlot?.invoke(it) }
@@ -1169,12 +1179,15 @@ class MainActivity : Activity() {
             body.put(notify)
             updateLive = { r ->
                 extraValue.text =
-                    "Свет: " +
-                        (r.light?.toString() ?: "—") +
-                        " / 1023    ·    CO: " +
-                        (r.coRaw?.let { "$it / 1023" } ?: "датчик отключён")
+                    "Свет: ${analogValue(r.light)}\nMQ-7: ${analogValue(r.coRaw)}"
             }
         }
+
+    private fun readingValue(value: Double?, unit: String): String =
+        value?.let { "${number(it)} $unit" } ?: "—"
+
+    private fun analogValue(value: Int?): String =
+        value?.let { "$it отсч. АЦП" } ?: "нет данных"
 
     private fun editLimits() =
         with(ui) {
