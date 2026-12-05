@@ -50,6 +50,22 @@ class ConditionTests(unittest.TestCase):
             parse_condition("больше 25")
 
 
+class MissingReadingTests(unittest.TestCase):
+    """Плата передаёт NA, если датчик отказал. Правила не должны падать."""
+
+    def test_none_reading_does_not_match_and_does_not_raise(self):
+        self.assertFalse(condition_matches(">25", None))
+
+    def test_missing_or_none_sensor_makes_rule_not_match(self):
+        r = rule(temperature=">25")
+        self.assertFalse(rule_matches(r, {"humidity": 50.0, "light": 1, "motion": False}, "день"))
+        self.assertFalse(rule_matches(r, {**SENSORS, "temperature": None}, "день"))
+
+    def test_rule_on_working_sensor_still_matches_when_another_sensor_failed(self):
+        r = rule(humidity=">40")
+        self.assertTrue(rule_matches(r, {**SENSORS, "temperature": None}, "день"))
+
+
 class RuleMatchesTests(unittest.TestCase):
     def test_all_conditions_must_hold(self):
         r = rule(temperature=">25", humidity="<60", time_of_day="день")
