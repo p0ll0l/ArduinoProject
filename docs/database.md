@@ -28,6 +28,50 @@ done
 
 Связь в модели идёт по логическому идентификатору устройства `device_id`. Обособленной таблицы устройств пока нет: приёмник уже принимает стабильное имя через `--device`. Имя должно оставаться одинаковым после перезапуска, а для разных плат нужны разные имена.
 
+На концептуальной схеме устройство связано со своими измерениями, профилями ПК и записями команд. В PostgreSQL эта связь выражена одинаковым значением `device_id` без внешнего ключа на отдельный справочник. Почасовые и суточные агрегаты вычисляются из измерений и собственных таблиц не имеют.
+
+```mermaid
+erDiagram
+    DEVICE ||--o{ ARDUINO_READINGS : "передаёт"
+    DEVICE ||--o{ DESKTOP_SETTINGS : "использует профили"
+    DEVICE ||--o{ RELAY_COMMAND_LOG : "получает команды"
+    DEVICE {
+        text device_id PK
+    }
+    ARDUINO_READINGS {
+        text device_id PK
+        text record_id PK
+        timestamp measured_at
+        timestamptz received_at
+        numeric temperature_c
+        numeric humidity_pct
+        smallint light_raw
+        smallint co_raw
+        text payload
+    }
+    DESKTOP_SETTINGS {
+        text profile_name PK
+        text device_id
+        text serial_port
+        numeric temperature_high_c
+        numeric humidity_high_pct
+        integer connection_timeout_seconds
+        boolean notifications_enabled
+        timestamptz updated_at
+    }
+    RELAY_COMMAND_LOG {
+        bigint event_id PK
+        text device_id
+        smallint channel
+        integer wire_command_id
+        text request_frame
+        text response_frame
+        text result
+        timestamptz requested_at
+        timestamptz finished_at
+    }
+```
+
 `record_id` передаётся в кадре `DATA`. Приёмник подтверждает только сохранённый пакет или повтор с тем же содержимым. `measured_at` хранит местное время DS3231. При `NO_RTC` строка остаётся в журнале, но исключается из графиков по времени измерения. Представления не подставляют время приёма вместо измерения: очередь microSD может прийти гораздо позже. Средние значения пропускают `NA`, а отдельные счётчики показывают количество валидных замеров. Свет и CO остаются в единицах АЦП.
 
 ```sql
