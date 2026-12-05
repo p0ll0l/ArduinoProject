@@ -1,0 +1,109 @@
+name: PostgreSQL migrations
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: smoke
+          POSTGRES_PASSWORD: smoke_only
+          POSTGRES_DB: smart_house_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U smoke -d smart_house_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: ${{ job.services.postgres.ports[5432] }}
+      PGUSER: smoke
+      PGPASSWORD: smoke_only
+      PGDATABASE: smart_house_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply migrations twice and verify schema
+        run: |
+          set -euo pipefail
+          for pass in 1 2; do
+            for file in db/migrations/*.sql; do
+              psql -X -v ON_ERROR_STOP=1 -f "$file"
+            done
+          done
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+          INSERT INTO arduino_readings
+            (device_id, record_id, measured_at, temperature_c, humidity_pct, light_raw, co_raw, payload)
+          VALUES
+            ('test-1','1-1','2026-12-05 10:01:00',20,40,100,10,'normal'),
+            ('test-1','1-2','2026-12-05 10:59:59',NULL,NULL,300,30,'NA'),
+            ('test-1','1-3',NULL,99,99,900,90,'NO_RTC'),
+            ('test-1','1-4','2026-12-05 11:00:00',40,60,500,50,'next-hour'),
+            ('test-2','1-1','2026-12-05 10:01:00',90,90,600,60,'different-device');
+          INSERT INTO arduino_readings
+            (device_id, record_id, measured_at, temperature_c, humidity_pct, light_raw, co_raw, payload)
+          VALUES ('test-1','1-1','2026-12-05 10:01:00',20,40,100,10,'normal')
+          ON CONFLICT (device_id, record_id) DO NOTHING;
+          INSERT INTO desktop_settings (profile_name, device_id) VALUES ('smoke','test-1');
+          INSERT INTO relay_command_log
+            (device_id, channel, wire_command_id, request_frame, result)
+          VALUES ('test-1',1,12,'RC:12:1:G','pending');
+          UPDATE relay_command_log
+            SET result = 'confirmed', response_frame = 'test response', finished_at = now()
+            WHERE device_id = 'test-1' AND wire_command_id = 12;
+          DO $$
+          BEGIN
+            IF (SELECT count(*) FROM arduino_readings WHERE device_id = 'test-1') <> 4 THEN
+              RAISE EXCEPTION 'Duplicate handling failed';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM arduino_readings_hourly
+              WHERE device_id = 'test-1' AND bucket_start = '2026-12-05 10:00'
+              AND sample_count = 2 AND temperature_count = 1 AND humidity_count = 1
+              AND temperature_avg_c = 20 AND humidity_avg_pct = 40
+              AND light_avg_raw = 200 AND co_avg_raw = 20
+            ) OR NOT EXISTS (
+              SELECT 1 FROM arduino_readings_daily
+              WHERE device_id = 'test-1' AND bucket_start = '2026-12-05'
+              AND sample_count = 3 AND temperature_count = 2 AND temperature_avg_c = 30
+            ) THEN
+              RAISE EXCEPTION 'Hourly or daily aggregate is incorrect';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM desktop_settings WHERE profile_name = 'smoke'
+              AND connection_timeout_seconds = 20 AND NOT notifications_enabled
+            ) THEN
+              RAISE EXCEPTION 'Settings defaults are incorrect';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM relay_command_log WHERE device_id = 'test-1'
+              AND result = 'confirmed' AND finished_at IS NOT NULL AND response_frame IS NOT NULL
+            ) THEN
+              RAISE EXCEPTION 'Relay journal confirmation was not saved';
+            END IF;
+            BEGIN
+              INSERT INTO desktop_settings (profile_name, device_id, humidity_high_pct)
+              VALUES ('invalid','test-1',101);
+              RAISE EXCEPTION 'Invalid humidity threshold was accepted';
+            EXCEPTION WHEN check_violation THEN
+              NULL;
+            END;
+            BEGIN
+              INSERT INTO relay_command_log
+                (device_id, channel, wire_command_id, request_frame, result)
+              VALUES ('test-1',1,13,'RC:13:1:G','confirmed');
+              RAISE EXCEPTION 'Missing relay reply was accepted';
+            EXCEPTION WHEN check_violation THEN
+              NULL;
+            END;
+          END $$;
+          ROLLBACK;
+          SQL
