@@ -24,13 +24,14 @@ jobs:
           --health-retries 12
     env:
       PGHOST: 127.0.0.1
-      PGPORT: ${{ job.services.postgres.ports[5432] }}
       PGUSER: smoke
       PGPASSWORD: smoke_only
       PGDATABASE: smart_house_test
     steps:
       - uses: actions/checkout@v4
       - name: Apply migrations twice and verify schema
+        env:
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
         run: |
           set -euo pipefail
           for pass in 1 2; do
