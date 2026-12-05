@@ -6,6 +6,8 @@ import android.content.SharedPreferences
 import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.IOException
+import java.io.InputStream
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
@@ -309,6 +311,74 @@ class StationTest {
         )
         assertEquals(reading, history.latest(DEFAULT_ROOM.id))
     }
+
+    @Test
+    fun interruptedFrameIsOnlyStoredWhenRetransmittedInFull() {
+        val source = "arduino:link-test"
+        val frame = "DATA:12-7;T:24.5;H:45.2;L:620;CO:310;DT:NO_RTC"
+        val truncated = frame.substringBefore(";CO:").byteInputStream()
+        val linkFailure = IOException("Bluetooth input disconnected")
+        val brokenInput = object : InputStream() {
+            override fun read(): Int = error("Receiver should use buffered reads")
+
+            override fun read(buffer: ByteArray): Int =
+                truncated.read(buffer).also { if (it == -1) throw linkFailure }
+        }
+        val replies = mutableListOf<String>()
+        val readings = mutableListOf<Reading>()
+        val error = assertThrows(IOException::class.java) {
+            receiveArduino(source, brokenInput, replies::add, readings::add)
+        }
+        assertSame(linkFailure, error)
+        assertNull(history.latest(UNASSIGNED_ROOM.id))
+        assertTrue(replies.isEmpty())
+        assertTrue(readings.isEmpty())
+
+        receiveArduino(source, (frame + "\n").byteInputStream(), replies::add, readings::add)
+        assertEquals(listOf("ACK:12-7\n"), replies)
+        assertEquals(listOf(Reading(now, 24.5, 45.2, 620, 310)), readings)
+        assertEquals(readings.single(), history.latest(UNASSIGNED_ROOM.id))
+    }
+
+    @Test
+    fun frameStoredBeforeLostAckIsAcknowledgedWithoutDuplicateAfterReconnect() {
+        val source = "arduino:link-test"
+        val first = "DATA:12-7;T:24.5;H:45.2;L:620;CO:310;DT:NO_RTC\n"
+        val next = first.replace("12-7", "12-8").replace("24.5", "25.5")
+        val readings = mutableListOf<Reading>()
+        val linkFailure = IOException("Bluetooth output disconnected")
+        val error = assertThrows(IOException::class.java) {
+            receiveArduino(source, first.byteInputStream(), { throw linkFailure }, readings::add)
+        }
+        assertSame(linkFailure, error)
+        assertEquals(24.5, history.latest(UNASSIGNED_ROOM.id)?.temperature)
+        assertEquals(listOf(24.5), readings.map { it.temperature })
+        readings.clear()
+
+        history.close()
+        history = History(device, tag)
+        val replies = mutableListOf<String>()
+        receiveArduino(source, (first + next).byteInputStream(), replies::add, readings::add)
+        assertEquals(listOf("ACK:12-7\n", "ACK:12-8\n"), replies)
+        assertEquals(listOf(25.5), readings.map { it.temperature })
+        val summary = history.summary(UNASSIGNED_ROOM.id, Metric.TEMP, Period.DAY_VIEW, now)
+        assertEquals(2L, summary.count)
+        assertEquals(25.0, summary.average)
+    }
+
+    private fun receiveArduino(
+        source: String,
+        input: InputStream,
+        send: (String) -> Unit,
+        onSaved: (Reading) -> Unit,
+    ) = ArduinoProtocol.receive(
+        input,
+        ZoneOffset.UTC,
+        { now },
+        save = { history.saveArduino(source, it) },
+        send = send,
+        onSaved = { onSaved(it.reading) },
+    )
 
     @Test
     fun upgradeShowsOldArduinoRecordsAndHidesFormerDemoHistory() {
