@@ -12,7 +12,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.UUID
 import org.hamcrest.CoreMatchers.allOf
-import org.hamcrest.CoreMatchers.startsWith
 import org.hamcrest.Matcher
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -36,11 +35,12 @@ class DashboardFlowTest {
 
     /** Run this end-to-end test on a fresh emulator. A pre-existing user profile is respected. */
     @Test
-    fun createAccountViewAnalyticsChangeDeviceAndSignInAgain() {
+    fun createRoomBrowseEmptyHistoryAndSwitchProfiles() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         assumeTrue("Requires a new installation without a user profile", Session(ctx).owner == null)
         val password = UUID.randomUUID().toString()
         val account = "QA Home"
+        val profiles = mutableListOf<LocalProfile>()
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
                 val submit =
@@ -56,21 +56,49 @@ class DashboardFlowTest {
                     .perform(replaceText(password), closeSoftKeyboard())
                 onView(submit).perform(scrollTo(), click())
                 awaitVisible(withText("Гостиная"), 45000)
+                profiles.add(checkNotNull(Session(ctx).activeProfile()))
+                val roomButton = allOf(withText("Комнаты"), isEnabled())
+                awaitVisible(roomButton)
+                onView(roomButton).perform(click())
+                onView(withText("Добавить комнату")).perform(click())
+                onView(withHint("Например, спальня или зал"))
+                    .perform(replaceText("Спальня"), closeSoftKeyboard())
+                onView(withText("Добавить")).perform(click())
+                awaitVisible(withText("Комната: Спальня"))
+                awaitVisible(withText("В этой комнате пока нет показаний."))
                 onView(withContentDescription("История")).perform(click())
-                awaitVisible(withText("Среднее за каждый час"))
+                awaitVisible(withText("За этот период ещё нет показаний"))
                 onView(withText("Неделя")).perform(click())
                 onView(withText("Влажность")).perform(click())
-                awaitVisible(withText("Среднее за каждые 6 часов"))
-                onView(withText(startsWith("Измерений за период: "))).check(matches(isDisplayed()))
+                awaitVisible(withText("Измерений за период: 0"))
+                onView(roomButton).perform(click())
+                onView(withText("Гостиная")).perform(click())
+                awaitVisible(withText("Комната: Гостиная"))
+                onView(roomButton).perform(click())
+                onView(withText("Спальня")).perform(click())
+                awaitVisible(withText("Комната: Спальня"))
                 onView(withContentDescription("Устройство")).perform(click())
-                onView(withText("Аккумулятор")).perform(click())
-                awaitVisible(withText("Измерение раз в минуту"))
-                onView(withContentDescription("Демонстрационное реле")).perform(click())
-                androidx.test.espresso.Espresso.pressBack()
-                awaitVisible(withText("Включено"))
+                awaitVisible(withText("Подключить Arduino"))
                 onView(withContentDescription("Профиль")).perform(click())
                 onView(withText("Выйти")).perform(click())
                 awaitVisible(withHint("Пароль профиля"))
+                onView(withText("Создать новый профиль")).perform(scrollTo(), click())
+                awaitVisible(withHint("От 8 символов"))
+                onView(withText("Вернуться ко входу")).perform(scrollTo(), click())
+                awaitVisible(withHint("Пароль профиля"))
+                onView(withText("Создать новый профиль")).perform(scrollTo(), click())
+                val secondPassword = UUID.randomUUID().toString()
+                onView(withHint("Ваше имя")).perform(replaceText("QA Guest"), closeSoftKeyboard())
+                onView(withHint("От 8 символов"))
+                    .perform(replaceText(secondPassword), closeSoftKeyboard())
+                onView(submit).perform(scrollTo(), click())
+                awaitVisible(withText("Гостиная"), 45000)
+                profiles.add(checkNotNull(Session(ctx).activeProfile()))
+                awaitVisible(withText("Комната: Гостиная"))
+                onView(withContentDescription("Профиль")).perform(click())
+                onView(withText("Выйти")).perform(click())
+                awaitVisible(withHint("Пароль профиля"))
+                onView(withHint("Ваше имя")).perform(replaceText(account), closeSoftKeyboard())
                 onView(withHint("Пароль профиля"))
                     .perform(replaceText("incorrect"), closeSoftKeyboard())
                 onView(withText("Войти")).perform(scrollTo(), click())
@@ -78,15 +106,18 @@ class DashboardFlowTest {
                 onView(withHint("Пароль профиля"))
                     .perform(replaceText(password), closeSoftKeyboard())
                 onView(withText("Войти")).perform(scrollTo(), click())
-                awaitVisible(withText("Гостиная"), 45000)
+                awaitVisible(withText("Спальня"), 45000)
                 assertTrue(Session(ctx).active())
+                awaitVisible(withText("Комната: Спальня"))
             }
         } finally {
-            // The guard above ensures cleanup applies only to the profile provisioned by this test.
-            if (Session(ctx).owner == account) {
+            // The test only runs when there are no existing profiles.
+            if (Session(ctx).owner in listOf(account, "QA Guest")) {
+                profiles.forEach {
+                    ctx.deleteSharedPreferences(it.preferencesName)
+                    ctx.deleteDatabase(it.databaseName)
+                }
                 ctx.deleteSharedPreferences("local_account")
-                ctx.deleteSharedPreferences("station")
-                ctx.deleteDatabase("climate.db")
             }
         }
     }

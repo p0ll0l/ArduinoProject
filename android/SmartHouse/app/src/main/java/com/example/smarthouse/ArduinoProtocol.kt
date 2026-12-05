@@ -9,12 +9,19 @@ import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
 import java.util.Locale
 
-internal data class ArduinoPacket(val id: String, val payload: String, val reading: Reading)
+internal data class ArduinoPacket(
+    val id: String,
+    val payload: String,
+    val reading: Reading,
+    val hasDeviceTime: Boolean,
+)
 
-internal enum class ArduinoSave {
-    NEW,
-    REPEAT,
-    CONFLICT,
+internal sealed interface ArduinoSave {
+    data class New(val roomId: Long) : ArduinoSave
+
+    data object REPEAT : ArduinoSave
+
+    data object CONFLICT : ArduinoSave
 }
 
 internal class ArduinoRecordConflict :
@@ -23,6 +30,7 @@ internal class ArduinoRecordConflict :
 internal object ArduinoProtocol {
     const val READY = "READY\n"
     private const val MAX_LINE = 128
+    private val dataHeader = "DATA:".toByteArray(Charsets.US_ASCII)
     private val frame =
         Regex(
             """DATA:([0-9]{1,10}-[0-9]{1,10}|legacy-[0-9]{1,10});(T:(-?[0-9]+\.[0-9]|NA);H:(-?[0-9]+\.[0-9]|NA);L:([0-9]{1,4});CO:([0-9]{1,4});DT:(NO_RTC|[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}))"""
@@ -49,56 +57,61 @@ internal object ArduinoProtocol {
         return ArduinoPacket(
             id,
             payload,
-            Reading(
-                time,
-                temp.toDoubleOrNull(),
-                humidity.toDoubleOrNull(),
-                lightValue,
-                coValue,
-                relay = null,
-                battery = null,
-            ),
+            Reading(time, temp.toDoubleOrNull(), humidity.toDoubleOrNull(), lightValue, coValue),
+            hasDeviceTime = date != "NO_RTC",
         )
     }
 
-    /** Ignore incomplete or oversized lines. An ACK must follow a committed or verified record. */
+    /** Find the next DATA header after a truncated frame. Acknowledge only saved records. */
     fun receive(
         input: InputStream,
         zone: ZoneId,
         clock: () -> Long,
         save: (ArduinoPacket) -> ArduinoSave,
         send: (String) -> Unit,
-        onSaved: (Reading) -> Unit,
+        onSaved: (RoomReading) -> Unit,
     ) {
         val line = ByteArray(MAX_LINE)
         var size = 0
-        var oversized = false
+        var headerBytes = 0
         val chunk = ByteArray(256)
         while (true) {
             val count = input.read(chunk)
             if (count < 0) return
             for (index in 0 until count) {
                 val byte = chunk[index]
+                headerBytes =
+                    when (byte) {
+                        dataHeader[headerBytes] -> headerBytes + 1
+                        dataHeader[0] -> 1
+                        else -> 0
+                    }
+                if (headerBytes == dataHeader.size) {
+                    // DATA: cannot appear in a valid payload. Discard bytes from a previous frame.
+                    dataHeader.copyInto(line)
+                    size = dataHeader.size
+                    headerBytes = 0
+                    continue
+                }
+                if (size == 0) continue
                 if (byte == 10.toByte()) {
                     val packet =
-                        if (size > 0 && !oversized) {
-                            parse(
-                                String(line, 0, size, Charsets.US_ASCII).trimEnd('\r'),
-                                clock(),
-                                zone,
-                            )
-                        } else null
+                        parse(String(line, 0, size, Charsets.US_ASCII).trimEnd('\r'), clock(), zone)
                     size = 0
-                    oversized = false
                     if (packet == null) continue
                     val stored = save(packet)
                     if (stored == ArduinoSave.CONFLICT) throw ArduinoRecordConflict()
-                    send("ACK:" + packet.id + "\n")
-                    if (stored == ArduinoSave.NEW) onSaved(packet.reading)
+                    try {
+                        send("ACK:" + packet.id + "\n")
+                    } finally {
+                        // The reading is already stored even if the connection drops during ACK.
+                        if (stored is ArduinoSave.New)
+                            onSaved(RoomReading(stored.roomId, packet.reading))
+                    }
                 } else if (size < line.size) {
                     line[size++] = byte
                 } else {
-                    oversized = true
+                    size = 0
                 }
             }
         }

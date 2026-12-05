@@ -21,8 +21,7 @@ class ArduinoProtocolTest {
         assertEquals(45.2, packet.reading.humidity)
         assertEquals(620, packet.reading.light)
         assertEquals(310, packet.reading.coRaw)
-        assertNull(packet.reading.battery)
-        assertNull(packet.reading.relay)
+        assertTrue(packet.hasDeviceTime)
     }
 
     @Test
@@ -32,6 +31,7 @@ class ArduinoProtocolTest {
         assertEquals(receivedAt, packet.reading.time)
         assertNull(packet.reading.temperature)
         assertNull(packet.reading.humidity)
+        assertFalse(packet.hasDeviceTime)
         assertEquals(1023, packet.reading.coRaw)
     }
 
@@ -63,12 +63,72 @@ class ArduinoProtocolTest {
             { receivedAt },
             save = {
                 calls.add("save:${it.id}")
-                if (count++ == 0) ArduinoSave.NEW else ArduinoSave.REPEAT
+                if (count++ == 0) ArduinoSave.New(DEFAULT_ROOM.id) else ArduinoSave.REPEAT
             },
             send = { calls.add(it) },
             onSaved = { calls.add("publish") },
         )
         assertEquals(listOf("save:12-7", "ACK:12-7\n", "publish", "save:12-7", "ACK:12-7\n"), calls)
+    }
+
+    @Test
+    fun resynchronizesAtDataHeaderAfterInterruptedOrOversizedFrame() {
+        val interrupted = live.substringBefore(";H:")
+        val wire =
+            (interrupted + live + "\r\n" + interrupted + "x".repeat(130) + legacy + "\n")
+                .byteInputStream()
+        val chunks =
+            object : java.io.FilterInputStream(wire) {
+                override fun read(b: ByteArray): Int = super.read(b, 0, 3)
+            }
+        val saved = mutableListOf<String>()
+        val acknowledgements = mutableListOf<String>()
+        ArduinoProtocol.receive(
+            chunks,
+            zone,
+            { receivedAt },
+            save = {
+                saved.add(it.id)
+                ArduinoSave.New(DEFAULT_ROOM.id)
+            },
+            send = acknowledgements::add,
+            onSaved = {},
+        )
+        assertEquals(listOf("12-7", "legacy-42"), saved)
+        assertEquals(listOf("ACK:12-7\n", "ACK:legacy-42\n"), acknowledgements)
+    }
+
+    @Test
+    fun publishesSavedReadingWhenAcknowledgementFailsAndSkipsTheRetry() {
+        val roomId = 42L
+        val readings = mutableListOf<RoomReading>()
+        val disconnect = IOException("Bluetooth disconnected while sending ACK")
+        val savedIds = mutableSetOf<String>()
+        var ackAttempts = 0
+
+        fun receiveFrame() {
+            ArduinoProtocol.receive(
+                (live + "\n").byteInputStream(),
+                zone,
+                { receivedAt },
+                save = { packet ->
+                    if (savedIds.add(packet.id)) ArduinoSave.New(roomId) else ArduinoSave.REPEAT
+                },
+                send = { ack ->
+                    assertEquals("ACK:12-7\n", ack)
+                    if (++ackAttempts == 1) throw disconnect
+                },
+                onSaved = readings::add,
+            )
+        }
+
+        assertSame(disconnect, assertThrows(IOException::class.java, ::receiveFrame))
+        val reading = checkNotNull(ArduinoProtocol.parse(live, receivedAt, zone)).reading
+        assertEquals(listOf(RoomReading(roomId, reading)), readings)
+
+        receiveFrame()
+        assertEquals(2, ackAttempts)
+        assertEquals(listOf(RoomReading(roomId, reading)), readings)
     }
 
     @Test
