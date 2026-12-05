@@ -10,6 +10,11 @@ import re
 import sqlite3
 import time
 
+if __package__:
+    from .serial_io import read_chunk
+else:
+    from serial_io import read_chunk
+
 
 BAUD = 9600
 CONNECT_GRACE = 3.0
@@ -124,7 +129,7 @@ def receive_session(serial, port, db):
                 else:
                     next_ready = time.monotonic() + READY_INTERVAL
 
-            chunk = port.read(min(port.in_waiting or 1, 256))
+            chunk = read_chunk(port)
             if not chunk:
                 continue
             last_byte = time.monotonic()
@@ -186,7 +191,7 @@ def run_receiver(serial, port_name, db):
                 session += 1
                 logging.info("COM port open, session %d. Waiting for Arduino DATA.", session)
                 receive_session(serial, port, db)
-        except (serial.SerialException, TimeoutError) as error:
+        except (serial.SerialException, ConnectionError, TimeoutError) as error:
             logging.warning("%s. Reopening port in %g seconds.", error, RETRY_DELAY)
             time.sleep(RETRY_DELAY)
 

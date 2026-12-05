@@ -8,6 +8,11 @@ import os
 import re
 import time
 
+if __package__:
+    from .serial_io import read_chunk
+else:
+    from serial_io import read_chunk
+
 
 DATA_TIMEOUT = 20.0
 
@@ -104,7 +109,7 @@ def collect(db, port, device):
         if not line and not oversized and now >= next_ready:
             send(port, b"READY\n")
             next_ready = time.monotonic() + 1.0
-        chunk = port.read(port.in_waiting or 1)
+        chunk = read_chunk(port)
         if chunk:
             last_byte = time.monotonic()
         for value in chunk:
@@ -147,7 +152,7 @@ def main():
                 with serial.Serial(args.port, 9600, timeout=0.2, write_timeout=1) as port:
                     logging.info("Receiving %s on %s", args.device, args.port)
                     collect(db, port, args.device)
-        except (psycopg.Error, serial.SerialException, TimeoutError) as error:
+        except (psycopg.Error, serial.SerialException, ConnectionError, TimeoutError) as error:
             logging.warning("Connection unavailable (%s). Retrying in 3 seconds.", type(error).__name__)
             time.sleep(3)
         except KeyboardInterrupt:

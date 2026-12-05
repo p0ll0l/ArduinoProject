@@ -1,12 +1,31 @@
 """Recovery checks for the PostgreSQL receiver's serial session."""
 
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, PropertyMock, patch
 
-from receiver import collect
+from receiver import arduino_bluetooth, collect
 
 
 class CollectRecoveryTests(unittest.TestCase):
+    def test_driver_error_while_checking_input_exits_session(self):
+        broken = Mock()
+        type(broken).in_waiting = PropertyMock(side_effect=OSError("device disconnected"))
+        broken.write.return_value = len(b"READY\n")
+        with self.assertRaisesRegex(ConnectionError, "device disconnected"):
+            collect.collect(Mock(), broken, "test-nano")
+        broken.read.assert_not_called()
+
+    def test_sqlite_receiver_reopens_port_after_driver_error(self):
+        serial = MagicMock(SerialException=type("SerialException", (OSError,), {}))
+        disconnected = serial.Serial.return_value.__enter__.return_value
+        type(disconnected).in_waiting = PropertyMock(side_effect=OSError("device disconnected"))
+        with patch.object(arduino_bluetooth.time, "sleep") as sleep:
+            serial.Serial.side_effect = [serial.Serial.return_value, KeyboardInterrupt]
+            with self.assertRaises(KeyboardInterrupt):
+                arduino_bluetooth.run_receiver(serial, "test-port", Mock())
+        self.assertEqual(serial.Serial.call_count, 2)
+        sleep.assert_called_once_with(arduino_bluetooth.RETRY_DELAY)
+
     def test_idle_link_leaves_session_for_reconnect(self):
         port = Mock(in_waiting=0)
         port.write.return_value = len(b"READY\n")
