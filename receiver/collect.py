@@ -9,6 +9,9 @@ import re
 import time
 
 
+DATA_TIMEOUT = 20.0
+
+
 CREATE_TABLE = """
 CREATE TABLE IF NOT EXISTS arduino_readings (
     device_id text NOT NULL,
@@ -70,6 +73,11 @@ def store_reading(db, device, reading):
                 raise ValueError(f"different payload already saved for {device}/{record_id}")
 
 
+def send(port, message):
+    if port.write(message) != len(message):
+        raise TimeoutError("incomplete write to Bluetooth serial port")
+
+
 def handle_line(db, port, device, line):
     if line in (b"READY", b"SD BEGIN", b"SD END", b"SD ERROR"):
         return
@@ -80,16 +88,21 @@ def handle_line(db, port, device, line):
         logging.warning("%s", error)
         return
     # The database transaction has already committed when the ACK is sent.
-    port.write(f"ACK:{reading[0]}\n".encode("ascii"))
+    send(port, f"ACK:{reading[0]}\n".encode("ascii"))
+    return True
 
 
 def collect(db, port, device):
     line = bytearray()
     oversized = False
-    next_ready = last_byte = 0.0
+    last_data = last_byte = time.monotonic()
+    next_ready = last_data
     while True:
-        if not line and not oversized and time.monotonic() >= next_ready:
-            port.write(b"READY\n")
+        now = time.monotonic()
+        if now - last_data >= DATA_TIMEOUT:
+            raise TimeoutError(f"no valid DATA for {DATA_TIMEOUT:g}s")
+        if not line and not oversized and now >= next_ready:
+            send(port, b"READY\n")
             next_ready = time.monotonic() + 1.0
         chunk = port.read(port.in_waiting or 1)
         if chunk:
@@ -98,7 +111,8 @@ def collect(db, port, device):
             if value == 10:
                 if line and not oversized:
                     frame = bytes(line).rstrip(b"\r")
-                    handle_line(db, port, device, frame)
+                    if handle_line(db, port, device, frame):
+                        last_data = time.monotonic()
                     next_ready = 0.0 if frame == b"SD BEGIN" else time.monotonic() + 1.0
                 line.clear()
                 oversized = False
@@ -133,7 +147,7 @@ def main():
                 with serial.Serial(args.port, 9600, timeout=0.2, write_timeout=1) as port:
                     logging.info("Receiving %s on %s", args.device, args.port)
                     collect(db, port, args.device)
-        except (psycopg.Error, serial.SerialException) as error:
+        except (psycopg.Error, serial.SerialException, TimeoutError) as error:
             logging.warning("Connection unavailable (%s). Retrying in 3 seconds.", type(error).__name__)
             time.sleep(3)
         except KeyboardInterrupt:
