@@ -1,0 +1,78 @@
+name: Kanban issue references
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions:
+  pull-requests: read
+  issues: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check issue numbers in Lisa's commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.request import Request, urlopen
+
+          login = "lisataranets"
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+          pull = event["pull_request"]
+          base = f'{os.environ["GITHUB_API_URL"]}/repos/{os.environ["GITHUB_REPOSITORY"]}'
+          headers = {
+              "Authorization": f'Bearer {os.environ["GH_TOKEN"]}',
+              "Accept": "application/vnd.github+json",
+          }
+
+          def get(path):
+              with urlopen(Request(base + path, headers=headers), timeout=30) as reply:
+                  return json.load(reply)
+
+          own_pr = pull["user"]["login"].lower() == login
+          commits = []
+          for page in range(1, 4):
+              batch = get(f'/pulls/{pull["number"]}/commits?per_page=100&page={page}')
+              commits.extend(batch)
+              if len(batch) < 100:
+                  break
+          if len(commits) != pull["commits"]:
+              raise SystemExit("GitHub вернул неполный список коммитов. Обновите PR или разделите его.")
+
+          issue_cache = {}
+          failures = []
+          for item in commits:
+              author = (item.get("author") or {}).get("login", "").lower()
+              if not own_pr and author != login:
+                  continue
+              subject = item["commit"]["message"].splitlines()[0]
+              prefix = re.match(r"^(?:#[1-9][0-9]*\s+)+", subject)
+              valid = False
+              for number in re.findall(r"#[0-9]+", prefix.group() if prefix else ""):
+                  if number not in issue_cache:
+                      try:
+                          issue = get(f"/issues/{number[1:]}")
+                      except HTTPError as error:
+                          if error.code != 404:
+                              raise
+                          issue = {}
+                      labels = {label["name"] for label in issue.get("labels", [])}
+                      issue_cache[number] = "pull_request" not in issue and "ИСР" in labels
+                  valid |= issue_cache[number]
+              if not valid:
+                  failures.append(item["sha"][:12])
+          if failures:
+              raise SystemExit(
+                  "Укажите в начале сообщения номер существующей задачи ИСР. "
+                  "Коммиты для исправления: " + ", ".join(failures)
+              )
+          print("Ссылки на задачи ИСР проверены.")
+          PY
