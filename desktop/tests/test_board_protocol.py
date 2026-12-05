@@ -35,7 +35,7 @@ class BuildCommandTests(unittest.TestCase):
         self.assertEqual(bp.set_schedule(1, 1, 2200, 600), b"RC:1:1:S:S:2200:600\n")
 
     def test_bad_id_or_channel(self):
-        for command_id, channel in [(0, 1), (65536, 1), (True, 1), (1, 0), (1, 3)]:
+        for command_id, channel in [(0, 1), (65536, 1), (True, 1), (1, 0), (1, 3), (1, True), (1, 1.0)]:
             with self.subTest(command_id=command_id, channel=channel):
                 with self.assertRaises(bp.ProtocolError):
                     bp.read_state(command_id, channel)
@@ -96,6 +96,7 @@ class ParseReplyTests(unittest.TestCase):
             b"RELAYERR:42",                    # нет кода ошибки
             b"RELAY:42:1:0:A:H:50:50:\xff",   # не ASCII
         ]
+        damaged.extend(["RELAYERR:²:ARG", "RELAY:²:1:0:A:H:50:50:0"])
         for line in damaged:
             with self.subTest(line=line):
                 with self.assertRaises(bp.ProtocolError):

@@ -45,10 +45,10 @@ def _valid_hhmm(value: int) -> bool:
     return 0 <= value < 2400 and value % 100 < 60
 
 
-def _command(command_id: int, channel: int, action: str, *args: int) -> bytes:
+def _command(command_id: int, channel: int, action: str, *args: int | str) -> bytes:
     if not _is_int(command_id) or not 1 <= command_id <= MAX_ID:
         raise ProtocolError(f"id команды должен быть от 1 до {MAX_ID}")
-    if channel not in CHANNELS:
+    if not _is_int(channel) or channel not in CHANNELS:
         raise ProtocolError("канал реле должен быть 1 или 2")
     fields = ["RC", str(command_id), str(channel), action, *map(str, args)]
     return (":".join(fields) + "\n").encode("ascii")
@@ -60,7 +60,7 @@ def read_state(command_id: int, channel: int) -> bytes:
 
 
 def set_humidity_above(command_id: int, channel: int, on: int, off: int) -> bytes:
-    """Включить выше `on` %, выключить при `off` % и ниже (off <= on).
+    """Включить при `on` % и выше, выключить при `off` % и ниже.
 
     При on == off включение строго выше порога, без гистерезиса.
     Пороги целые, в процентах.
@@ -119,7 +119,7 @@ class CommandIds:
     """Выдаёт id команд 1..65535 по кругу. Безопасно для нескольких потоков."""
 
     def __init__(self, start: int = 1):
-        if not 1 <= start <= MAX_ID:
+        if not _is_int(start) or not 1 <= start <= MAX_ID:
             raise ValueError("start вне диапазона id")
         self._next = start
         self._lock = threading.Lock()
@@ -171,7 +171,7 @@ def parse_reply(line: bytes | str) -> RelayState | RelayError | None:
 
     if line.startswith("RELAYERR:"):
         parts = line.split(":")
-        if len(parts) != 3 or not parts[1].isdigit() or not parts[2]:
+        if len(parts) != 3 or not parts[1].isascii() or not parts[1].isdecimal() or not parts[2]:
             raise ProtocolError(f"повреждённая строка RELAYERR: {line!r}")
         return RelayError(int(parts[1]), parts[2])
 
@@ -183,7 +183,7 @@ def parse_reply(line: bytes | str) -> RelayState | RelayError | None:
         raise ProtocolError(f"повреждённая строка RELAY: {line!r}")
     _, command_id, channel, output, mode, rule, on, off, level = parts
     numbers = (command_id, channel, on, off)
-    if not all(item.isdigit() for item in numbers):
+    if not all(item.isascii() and item.isdecimal() for item in numbers):
         raise ProtocolError(f"повреждённая строка RELAY: {line!r}")
     if (int(channel) not in CHANNELS or output not in ("0", "1") or mode not in MODES
             or rule not in RULE_TYPES or level not in ("0", "1", "?")):
