@@ -12,12 +12,18 @@ class Outbox {
   bool append(const char* record, uint32_t now);
   bool next(char* record, uint32_t now);
   bool acknowledge();
+  enum class Replay { record, pending, done, error };
+  bool beginReplay(uint32_t now);
+  Replay nextReplay(char* record);
 
  private:
   struct Journal {
-    explicit Journal(const char* name) : name(name) {}
+    explicit Journal(const char* name, bool legacyFormat = false)
+        : name(name), legacyFormat(legacyFormat) {}
     const char* name;
+    bool legacyFormat;
     uint32_t position = 0;
+    uint32_t snapshotEnd = 0;
     bool scan = true;
   };
 
@@ -25,8 +31,10 @@ class Outbox {
   Sd2Card card;
   SdVolume volume;
   SdFile root;
-  Journal legacy{"LOG.TXT"};
+  Journal legacy{"LOG.TXT", true};
   Journal pending{"OUTBOX.LOG"};
+  Journal replayLegacy{"LOG.TXT", true};
+  Journal replayPending{"OUTBOX.LOG"};
   Journal* offered = nullptr;
   uint32_t offeredEnd = 0;
   uint32_t retryAfter = 0;
@@ -34,6 +42,7 @@ class Outbox {
   bool retryScheduled = false;
 
   void fail();
-  bool readNext(Journal& journal, char* record);
+  bool snapshot(Journal& journal);
+  bool readNext(Journal& journal, char* record, bool replay = false);
   void removeDrained(Journal& journal, SdFile& file);
 };

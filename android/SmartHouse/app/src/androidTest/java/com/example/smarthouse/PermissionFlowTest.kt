@@ -6,7 +6,6 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.pm.PackageManager.PERMISSION_DENIED
 import android.content.pm.PackageManager.PERMISSION_GRANTED
-import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
@@ -38,24 +37,24 @@ class PermissionFlowTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val device = UiDevice.getInstance(instrumentation)
-    private val station = context.getSharedPreferences("station", Context.MODE_PRIVATE)
 
     @Test
     @SdkSuppress(minSdkVersion = 31)
-    fun denyingBluetoothKeepsDemoUsableAndGrantOpensDevicePicker() {
+    fun denyingBluetoothKeepsAppUsableAndGrantOpensDevicePicker() {
         assumeTrue(
             "Requires an Android device with a Bluetooth adapter",
             context.getSystemService(BluetoothManager::class.java)?.adapter != null,
         )
         val permission = Manifest.permission.BLUETOOTH_CONNECT
-        withDemo(permission) {
+        withProfile(permission) { _ ->
+            assertTrue(device.wait(Until.hasObject(By.text("Подключить Arduino").enabled(true)), 10_000))
             val connect = onView(withText("Подключить Arduino"))
             connect.perform(scrollTo(), click())
             choosePermission("deny")
             assertEquals(PERMISSION_DENIED, context.checkSelfPermission(permission))
-            onView(withText("Демостанция")).check(matches(isDisplayed()))
-            val relay = onView(withContentDescription("Демонстрационное реле"))
-            relay.perform(scrollTo(), click()).check(matches(isChecked()))
+            onView(withContentDescription("Обзор")).perform(click())
+            onView(withText("Гостиная")).check(matches(isDisplayed()))
+            onView(withContentDescription("Устройство")).perform(click())
 
             connect.perform(scrollTo(), click())
             choosePermission("allow")
@@ -71,60 +70,47 @@ class PermissionFlowTest {
 
     @Test
     @SdkSuppress(minSdkVersion = 33)
-    fun denyingNotificationsTurnsAlertsOffAndGrantRestoresThresholdAlerts() {
+    fun denyingNotificationsKeepsAlertsOffAndGrantEnablesThem() {
         val permission = Manifest.permission.POST_NOTIFICATIONS
         val notifications = context.getSystemService(NotificationManager::class.java)
-        withDemo(permission) {
+        withProfile(permission) { profile ->
+            val station = context.getSharedPreferences(profile.preferencesName, Context.MODE_PRIVATE)
             val toggle = onView(withContentDescription("Уведомления о порогах"))
             toggle.perform(scrollTo(), click())
             choosePermission("deny")
             assertEquals(PERMISSION_DENIED, context.checkSelfPermission(permission))
             toggle.check(matches(isNotChecked()))
             assertFalse(station.getBoolean("alerts", false))
-            val deniedAt = System.currentTimeMillis()
-            val source = MockClimateSource(false, false).sourceId
-            History(context).use { history ->
-                val countBefore = history.summary(source, Metric.TEMP, Period.DAY_VIEW, deniedAt).count
-                assertTrue("The demo should keep storing readings after denial", waitFor {
-                    val now = System.currentTimeMillis()
-                    history.summary(source, Metric.TEMP, Period.DAY_VIEW, now).count > countBefore
-                })
-            }
             assertTrue(notifications.activeNotifications.isEmpty())
 
             toggle.perform(scrollTo(), click())
             choosePermission("allow")
             assertEquals(PERMISSION_GRANTED, context.checkSelfPermission(permission))
             toggle.check(matches(isChecked()))
-            assertTrue("A demo reading above the threshold should post an alert", waitFor {
-                notifications.activeNotifications.any { it.notification.channelId == "climate" }
-            })
+            assertTrue(station.getBoolean("alerts", false))
         }
     }
 
-    private fun withDemo(permission: String, test: () -> Unit) {
+    private fun withProfile(permission: String, test: (LocalProfile) -> Unit) {
         val session = Session(context)
-        assumeTrue("Requires a fresh test installation", session.owner == null && station.all.isEmpty())
+        val accounts = context.getSharedPreferences("local_account", Context.MODE_PRIVATE)
+        assumeTrue("Requires a fresh test installation", accounts.all.isEmpty())
         assertEquals(
             "Start with a fresh install before testing runtime permissions",
             PERMISSION_DENIED,
             context.checkSelfPermission(permission),
         )
-        val owner = "QA Permissions"
+        val profile = session.enter("QA Permissions", UUID.randomUUID().toString(), true)
         try {
-            session.enter(owner, UUID.randomUUID().toString(), true)
-            check(station.edit().putFloat("tempLimit", -40f).commit())
             ActivityScenario.launch(MainActivity::class.java).use {
                 onView(withContentDescription("Устройство")).perform(click())
-                test()
+                test(profile)
             }
         } finally {
-            if (session.owner == owner) {
-                context.getSystemService(NotificationManager::class.java).cancelAll()
-                context.deleteSharedPreferences("local_account")
-                context.deleteSharedPreferences("station")
-                context.deleteDatabase("climate.db")
-            }
+            context.getSystemService(NotificationManager::class.java).cancelAll()
+            context.deleteSharedPreferences(profile.preferencesName)
+            context.deleteDatabase(profile.databaseName)
+            context.deleteSharedPreferences("local_account")
         }
     }
 
@@ -140,14 +126,5 @@ class PermissionFlowTest {
         button!!.click()
         device.waitForIdle()
         instrumentation.waitForIdleSync()
-    }
-
-    private fun waitFor(check: () -> Boolean): Boolean {
-        val deadline = SystemClock.elapsedRealtime() + 10_000
-        do {
-            if (check()) return true
-            SystemClock.sleep(100)
-        } while (SystemClock.elapsedRealtime() < deadline)
-        return false
     }
 }

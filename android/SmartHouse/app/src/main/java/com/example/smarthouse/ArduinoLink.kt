@@ -18,8 +18,9 @@ internal class ArduinoLink(
     private val context: Context,
     private val device: BluetoothDevice,
     private val sourceId: String,
+    private val databaseName: String,
     private val onConnected: () -> Unit,
-    private val onReading: (Reading) -> Unit,
+    private val onReading: (RoomReading) -> Unit,
     private val onDisconnected: (String, Boolean) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -62,7 +63,7 @@ internal class ArduinoLink(
                 timeout.cancel(false)
             }
             if (closed) return
-            History(context).use { history ->
+            History(context, databaseName).use { history ->
                 val output = link.outputStream
                 val writeLock = Any()
                 fun send(command: String) =
