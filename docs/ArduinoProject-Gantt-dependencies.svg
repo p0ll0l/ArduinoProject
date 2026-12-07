@@ -1,0 +1,336 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1316" height="1170" viewBox="0 0 1316 1170" role="img" aria-labelledby="title description">
+<title id="title">Умный дом — зависимости на диаграмме Ганта</title>
+<desc id="description">Полосы показывают плановые даты GitHub Projects. Стрелка соединяет требуемый результат с зависимой задачей. Оранжевый цвет означает, что результат ещё нужен, зелёный — что предшественник закрыт.</desc>
+<g font-family="Arial, DejaVu Sans, sans-serif">
+<rect x="0" y="0" width="1316" height="1170" rx="0" fill="#FFFFFF"/>
+<rect x="0" y="0" width="1316" height="5" rx="0" fill="#28636B"/>
+<text x="28" y="45" font-size="28" fill="#152C42" font-weight="700" text-anchor="start">Умный дом · зависимости на диаграмме Ганта</text>
+<text x="28" y="72" font-size="15" fill="#52697C" font-weight="400" text-anchor="start">GitHub Projects · срез 07.12.2026 · 26 задач · 26 прямых связей</text>
+<rect x="28" y="92" width="24" height="9" rx="2" fill="#547698"/>
+<text x="60" y="101" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">Открытая задача</text>
+<rect x="199" y="92" width="24" height="9" rx="2" fill="#338676"/>
+<text x="231" y="101" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">Закрытая задача</text>
+<line x1="390" y1="96" x2="416" y2="96" stroke="#AF5027" stroke-width="2" stroke-dasharray=""/>
+<text x="425" y="101" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">Результат ожидается</text>
+<line x1="590" y1="96" x2="616" y2="96" stroke="#308577" stroke-width="2" stroke-dasharray=""/>
+<text x="625" y="101" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">Предшественник закрыт</text>
+<line x1="824" y1="96" x2="850" y2="96" stroke="#1D647B" stroke-width="2" stroke-dasharray="4 3"/>
+<text x="858" y="101" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">Дата среза</text>
+<rect x="25" y="115" width="1266" height="27" rx="4" fill="#173953"/>
+<text x="38" y="133" font-size="12" fill="#FFFFFF" font-weight="700" text-anchor="start">Карточка GitHub</text>
+<text x="335" y="133" font-size="12" fill="#FFFFFF" font-weight="700" text-anchor="start">Плановые даты</text>
+<rect x="25" y="174.0" width="1266" height="30" rx="0" fill="#F6F9FC"/>
+<line x1="25" y1="204.0" x2="1291" y2="204.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="204.0" width="1266" height="30" rx="0" fill="#FFFFFF"/>
+<line x1="25" y1="234.0" x2="1291" y2="234.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="234.0" width="1266" height="30" rx="0" fill="#F6F9FC"/>
+<line x1="25" y1="264.0" x2="1291" y2="264.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="264.0" width="1266" height="30" rx="0" fill="#FFFFFF"/>
+<line x1="25" y1="294.0" x2="1291" y2="294.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="294.0" width="1266" height="30" rx="0" fill="#F6F9FC"/>
+<line x1="25" y1="324.0" x2="1291" y2="324.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="356.0" width="1266" height="30" rx="0" fill="#FFFFFF"/>
+<line x1="25" y1="386.0" x2="1291" y2="386.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="386.0" width="1266" height="30" rx="0" fill="#F6F9FC"/>
+<line x1="25" y1="416.0" x2="1291" y2="416.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="416.0" width="1266" height="30" rx="0" fill="#FFFFFF"/>
+<line x1="25" y1="446.0" x2="1291" y2="446.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="446.0" width="1266" height="30" rx="0" fill="#F6F9FC"/>
+<line x1="25" y1="476.0" x2="1291" y2="476.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="476.0" width="1266" height="30" rx="0" fill="#FFFFFF"/>
+<line x1="25" y1="506.0" x2="1291" y2="506.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="506.0" width="1266" height="30" rx="0" fill="#F6F9FC"/>
+<line x1="25" y1="536.0" x2="1291" y2="536.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="568.0" width="1266" height="30" rx="0" fill="#FFFFFF"/>
+<line x1="25" y1="598.0" x2="1291" y2="598.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="598.0" width="1266" height="30" rx="0" fill="#F6F9FC"/>
+<line x1="25" y1="628.0" x2="1291" y2="628.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="628.0" width="1266" height="30" rx="0" fill="#FFFFFF"/>
+<line x1="25" y1="658.0" x2="1291" y2="658.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="658.0" width="1266" height="30" rx="0" fill="#F6F9FC"/>
+<line x1="25" y1="688.0" x2="1291" y2="688.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="688.0" width="1266" height="30" rx="0" fill="#FFFFFF"/>
+<line x1="25" y1="718.0" x2="1291" y2="718.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="718.0" width="1266" height="30" rx="0" fill="#F6F9FC"/>
+<line x1="25" y1="748.0" x2="1291" y2="748.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="780.0" width="1266" height="30" rx="0" fill="#FFFFFF"/>
+<line x1="25" y1="810.0" x2="1291" y2="810.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="810.0" width="1266" height="30" rx="0" fill="#F6F9FC"/>
+<line x1="25" y1="840.0" x2="1291" y2="840.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="840.0" width="1266" height="30" rx="0" fill="#FFFFFF"/>
+<line x1="25" y1="870.0" x2="1291" y2="870.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="870.0" width="1266" height="30" rx="0" fill="#F6F9FC"/>
+<line x1="25" y1="900.0" x2="1291" y2="900.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="900.0" width="1266" height="30" rx="0" fill="#FFFFFF"/>
+<line x1="25" y1="930.0" x2="1291" y2="930.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="962.0" width="1266" height="30" rx="0" fill="#F6F9FC"/>
+<line x1="25" y1="992.0" x2="1291" y2="992.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="992.0" width="1266" height="30" rx="0" fill="#FFFFFF"/>
+<line x1="25" y1="1022.0" x2="1291" y2="1022.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="1022.0" width="1266" height="30" rx="0" fill="#F6F9FC"/>
+<line x1="25" y1="1052.0" x2="1291" y2="1052.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="1052.0" width="1266" height="30" rx="0" fill="#FFFFFF"/>
+<line x1="25" y1="1082.0" x2="1291" y2="1082.0" stroke="#DDE6EE" stroke-width="0.6" stroke-dasharray=""/>
+<rect x="25" y="142" width="1266" height="32" rx="0" fill="#E4EDF4"/>
+<text x="38" y="163" font-size="12" fill="#2B526D" font-weight="700" text-anchor="start">ИСТОРИЯ И ГРАФИКИ НА ПК</text>
+<rect x="25" y="324" width="1266" height="32" rx="0" fill="#E4EDF4"/>
+<text x="38" y="345" font-size="12" fill="#2B526D" font-weight="700" text-anchor="start">РЕЛЕ НА ПК</text>
+<rect x="25" y="536" width="1266" height="32" rx="0" fill="#E4EDF4"/>
+<text x="38" y="557" font-size="12" fill="#2B526D" font-weight="700" text-anchor="start">НАСТРОЙКИ И АВТОНОМНОСТЬ</text>
+<rect x="25" y="748" width="1266" height="32" rx="0" fill="#E4EDF4"/>
+<text x="38" y="769" font-size="12" fill="#2B526D" font-weight="700" text-anchor="start">ANDROID</text>
+<rect x="25" y="930" width="1266" height="32" rx="0" fill="#E4EDF4"/>
+<text x="38" y="951" font-size="12" fill="#2B526D" font-weight="700" text-anchor="start">ИСПЫТАНИЯ И СДАЧА</text>
+<line x1="458" y1="142" x2="458" y2="1082" stroke="#CCD9E4" stroke-width="1" stroke-dasharray=""/>
+<text x="465" y="133" font-size="12" fill="#FFFFFF" font-weight="700" text-anchor="start">09.11</text>
+<line x1="563" y1="142" x2="563" y2="1082" stroke="#CCD9E4" stroke-width="1" stroke-dasharray=""/>
+<text x="570" y="133" font-size="12" fill="#FFFFFF" font-weight="700" text-anchor="start">16.11</text>
+<line x1="668" y1="142" x2="668" y2="1082" stroke="#CCD9E4" stroke-width="1" stroke-dasharray=""/>
+<text x="675" y="133" font-size="12" fill="#FFFFFF" font-weight="700" text-anchor="start">23.11</text>
+<line x1="773" y1="142" x2="773" y2="1082" stroke="#CCD9E4" stroke-width="1" stroke-dasharray=""/>
+<text x="780" y="133" font-size="12" fill="#FFFFFF" font-weight="700" text-anchor="start">30.11</text>
+<line x1="878" y1="142" x2="878" y2="1082" stroke="#CCD9E4" stroke-width="1" stroke-dasharray=""/>
+<text x="885" y="133" font-size="12" fill="#FFFFFF" font-weight="700" text-anchor="start">07.12</text>
+<line x1="983" y1="142" x2="983" y2="1082" stroke="#CCD9E4" stroke-width="1" stroke-dasharray=""/>
+<text x="990" y="133" font-size="12" fill="#FFFFFF" font-weight="700" text-anchor="start">14.12</text>
+<line x1="1088" y1="142" x2="1088" y2="1082" stroke="#CCD9E4" stroke-width="1" stroke-dasharray=""/>
+<text x="1095" y="133" font-size="12" fill="#FFFFFF" font-weight="700" text-anchor="start">21.12</text>
+<line x1="1163" y1="142" x2="1163" y2="1082" stroke="#CCD9E4" stroke-width="1" stroke-dasharray=""/>
+<line x1="885.5" y1="142" x2="885.5" y2="1082" stroke="#1D647B" stroke-width="1.4" stroke-dasharray="4 4"/>
+<path d="M 669 189.0 H 786 Q 791 189.0 791 194.0 V 214.0 Q 791 219.0 786 219.0 H 781" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 669 189.0 H 786 Q 791 189.0 791 194.0 V 214.0 Q 791 219.0 786 219.0 H 781" fill="none" stroke="#308577" stroke-width="1.6"/>
+<path d="M 669 249.0 H 786 Q 791 249.0 791 254.0 V 272.1 Q 791 277.1 786 277.1 H 781" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 669 249.0 H 786 Q 791 249.0 791 254.0 V 272.1 Q 791 277.1 786 277.1 H 781" fill="none" stroke="#308577" stroke-width="1.6"/>
+<path d="M 774 279.0 H 996 Q 1001 279.0 1001 284.0 V 304.0 Q 1001 309.0 996 309.0 H 991" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 774 279.0 H 996 Q 1001 279.0 1001 284.0 V 304.0 Q 1001 309.0 996 309.0 H 991" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 774 368.5 H 891 Q 896 368.5 896 373.5 V 396.0 Q 896 401.0 891 401.0 H 886" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 774 368.5 H 891 Q 896 368.5 896 373.5 V 396.0 Q 896 401.0 891 401.0 H 886" fill="none" stroke="#308577" stroke-width="1.6"/>
+<path d="M 879 431.0 H 891 Q 896 431.0 896 436.0 V 457.9 Q 896 462.9 891 462.9 H 886" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 879 431.0 H 891 Q 896 431.0 896 436.0 V 457.9 Q 896 462.9 891 462.9 H 886" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 984 491.0 H 996 Q 1001 491.0 1001 496.0 V 517.9 Q 1001 522.9 996 522.9 H 991" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 984 491.0 H 996 Q 1001 491.0 1001 496.0 V 517.9 Q 1001 522.9 996 522.9 H 991" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 984 613.0 H 996 Q 1001 613.0 1001 618.0 V 639.9 Q 1001 644.9 996 644.9 H 991" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 984 613.0 H 996 Q 1001 613.0 1001 618.0 V 639.9 Q 1001 644.9 996 644.9 H 991" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 984 643.0 H 1007 Q 1012 643.0 1012 648.0 V 668.0 Q 1012 673.0 1007 673.0 H 991" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 984 643.0 H 1007 Q 1012 643.0 1012 648.0 V 668.0 Q 1012 673.0 1007 673.0 H 991" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 984 703.0 H 996 Q 1001 703.0 1001 708.0 V 728.0 Q 1001 733.0 996 733.0 H 991" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 984 703.0 H 996 Q 1001 703.0 1001 708.0 V 728.0 Q 1001 733.0 996 733.0 H 991" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 984 795.0 H 996 Q 1001 795.0 1001 800.0 V 821.9 Q 1001 826.9 996 826.9 H 991" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 984 795.0 H 996 Q 1001 795.0 1001 800.0 V 821.9 Q 1001 826.9 996 826.9 H 991" fill="none" stroke="#308577" stroke-width="1.6"/>
+<path d="M 984 825.0 H 1007 Q 1012 825.0 1012 830.0 V 850.0 Q 1012 855.0 1007 855.0 H 991" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 984 825.0 H 1007 Q 1012 825.0 1012 830.0 V 850.0 Q 1012 855.0 1007 855.0 H 991" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 984 885.0 H 996 Q 1001 885.0 1001 890.0 V 911.9 Q 1001 916.9 996 916.9 H 991" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 984 885.0 H 996 Q 1001 885.0 1001 890.0 V 911.9 Q 1001 916.9 996 916.9 H 991" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 1089 977.0 H 1116 Q 1121 977.0 1121 982.0 V 1002.0 Q 1121 1007.0 1116 1007.0 H 1111" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 1089 977.0 H 1116 Q 1121 977.0 1121 982.0 V 1002.0 Q 1121 1007.0 1116 1007.0 H 1111" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 1104 1007.0 H 1146 Q 1151 1007.0 1151 1012.0 V 1032.0 Q 1151 1037.0 1146 1037.0 H 1141" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 1104 1007.0 H 1146 Q 1151 1007.0 1151 1012.0 V 1032.0 Q 1151 1037.0 1146 1037.0 H 1141" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 1134 1037.0 H 1176 Q 1181 1037.0 1181 1042.0 V 1062.0 Q 1181 1067.0 1176 1067.0 H 1171" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 1134 1037.0 H 1176 Q 1181 1037.0 1181 1042.0 V 1062.0 Q 1181 1067.0 1176 1067.0 H 1171" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 774 219.0 H 797 Q 802 219.0 802 224.0 V 275.9 Q 802 280.9 797 280.9 H 781" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 774 219.0 H 797 Q 802 219.0 802 224.0 V 275.9 Q 802 280.9 797 280.9 H 781" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 879 401.0 H 902 Q 907 401.0 907 406.0 V 454.1 Q 907 459.1 902 459.1 H 886" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 879 401.0 H 902 Q 907 401.0 907 406.0 V 454.1 Q 907 459.1 902 459.1 H 886" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 879 461.0 H 1007 Q 1012 461.0 1012 466.0 V 514.1 Q 1012 519.1 1007 519.1 H 991" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 879 461.0 H 1007 Q 1012 461.0 1012 466.0 V 514.1 Q 1012 519.1 1007 519.1 H 991" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 984 583.0 H 1018 Q 1023 583.0 1023 588.0 V 636.1 Q 1023 641.1 1018 641.1 H 991" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 984 583.0 H 1018 Q 1023 583.0 1023 588.0 V 636.1 Q 1023 641.1 1018 641.1 H 991" fill="none" stroke="#308577" stroke-width="1.6"/>
+<path d="M 984 855.0 H 1018 Q 1023 855.0 1023 860.0 V 908.1 Q 1023 913.1 1018 913.1 H 991" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 984 855.0 H 1018 Q 1023 855.0 1023 860.0 V 908.1 Q 1023 913.1 1018 913.1 H 991" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 984 915.0 H 1101 Q 1106 915.0 1106 920.0 V 979.6 Q 1106 984.6 1101 984.6 H 1096" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 984 915.0 H 1101 Q 1106 915.0 1106 920.0 V 979.6 Q 1106 984.6 1101 984.6 H 1096" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 984 733.0 H 1112 Q 1117 733.0 1117 738.0 V 975.8 Q 1117 980.8 1112 980.8 H 1096" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 984 733.0 H 1112 Q 1117 733.0 1117 738.0 V 975.8 Q 1117 980.8 1112 980.8 H 1096" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 984 673.0 H 1123 Q 1128 673.0 1128 678.0 V 972.0 Q 1128 977.0 1123 977.0 H 1096" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 984 673.0 H 1123 Q 1128 673.0 1128 678.0 V 972.0 Q 1128 977.0 1123 977.0 H 1096" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 774 373.5 H 1029 Q 1034 373.5 1034 378.5 V 818.1 Q 1034 823.1 1029 823.1 H 991" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 774 373.5 H 1029 Q 1034 373.5 1034 378.5 V 818.1 Q 1034 823.1 1029 823.1 H 991" fill="none" stroke="#308577" stroke-width="1.6"/>
+<path d="M 984 521.0 H 1134 Q 1139 521.0 1139 526.0 V 968.2 Q 1139 973.2 1134 973.2 H 1096" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 984 521.0 H 1134 Q 1139 521.0 1139 526.0 V 968.2 Q 1139 973.2 1134 973.2 H 1096" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 984 309.0 H 1145 Q 1150 309.0 1150 314.0 V 964.4 Q 1150 969.4 1145 969.4 H 1096" fill="none" stroke="#FFFFFF" stroke-width="4" opacity=".8"/>
+<path d="M 984 309.0 H 1145 Q 1150 309.0 1150 314.0 V 964.4 Q 1150 969.4 1145 969.4 H 1096" fill="none" stroke="#AF5027" stroke-width="1.6"/>
+<path d="M 774 219.0 l 8 -2.6 v 5.2 z" fill="#308577"/>
+<path d="M 774 277.1 l 8 -2.6 v 5.2 z" fill="#308577"/>
+<path d="M 984 309.0 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 879 401.0 l 8 -2.6 v 5.2 z" fill="#308577"/>
+<path d="M 879 462.9 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 984 522.9 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 984 644.9 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 984 673.0 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 984 733.0 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 984 826.9 l 8 -2.6 v 5.2 z" fill="#308577"/>
+<path d="M 984 855.0 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 984 916.9 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 1104 1007.0 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 1134 1037.0 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 1164 1067.0 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 774 280.9 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 879 459.1 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 984 519.1 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 984 641.1 l 8 -2.6 v 5.2 z" fill="#308577"/>
+<path d="M 984 913.1 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 1089 984.6 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 1089 980.8 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 1089 977.0 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 984 823.1 l 8 -2.6 v 5.2 z" fill="#308577"/>
+<path d="M 1089 973.2 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<path d="M 1089 969.4 l 8 -2.6 v 5.2 z" fill="#AF5027"/>
+<g><title>#70 · Запись и подтверждение DATA · Готово</title>
+<text x="38" y="193.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#70</text>
+<text x="88" y="193.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Запись и подтверждение DATA</text>
+<text x="335" y="193.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">12.11–22.11</text>
+<rect x="503" y="180.0" width="165" height="18" rx="4" fill="#338676"/>
+</g>
+<g><title>#77 · Сервис показаний и истории · К работе</title>
+<text x="38" y="223.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#77</text>
+<text x="88" y="223.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Сервис показаний и истории</text>
+<text x="335" y="223.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">16.11–29.11</text>
+<rect x="563" y="210.0" width="210" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#71 · Агрегаты PostgreSQL · Готово</title>
+<text x="38" y="253.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#71</text>
+<text x="88" y="253.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Агрегаты PostgreSQL</text>
+<text x="335" y="253.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">12.11–22.11</text>
+<rect x="503" y="240.0" width="165" height="18" rx="4" fill="#338676"/>
+</g>
+<g><title>#79 · Графики истории · К работе</title>
+<text x="38" y="283.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#79</text>
+<text x="88" y="283.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Графики истории</text>
+<text x="335" y="283.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">16.11–29.11</text>
+<rect x="563" y="270.0" width="210" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#82 · Испытания мониторинга · К работе</title>
+<text x="38" y="313.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#82</text>
+<text x="88" y="313.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Испытания мониторинга</text>
+<text x="335" y="313.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">09.11–13.12</text>
+<rect x="458" y="300.0" width="525" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#85 · Команды двух реле в прошивке · Готово</title>
+<text x="38" y="375.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#85</text>
+<text x="88" y="375.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Команды двух реле в прошивке</text>
+<text x="335" y="375.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">16.11–29.11</text>
+<rect x="563" y="362.0" width="210" height="18" rx="4" fill="#338676"/>
+</g>
+<g><title>#86 · Клиент реле и ответы Nano · В разработке</title>
+<text x="38" y="405.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#86</text>
+<text x="88" y="405.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Клиент реле и ответы Nano</text>
+<text x="335" y="405.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">23.11–06.12</text>
+<rect x="668" y="392.0" width="210" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#87 · Экран управления реле · К работе</title>
+<text x="38" y="435.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#87</text>
+<text x="88" y="435.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Экран управления реле</text>
+<text x="335" y="435.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">23.11–06.12</text>
+<rect x="668" y="422.0" width="210" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#88 · Интеграция реле с интерфейсом · К работе</title>
+<text x="38" y="465.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#88</text>
+<text x="88" y="465.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Интеграция реле с интерфейсом</text>
+<text x="335" y="465.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">23.11–06.12</text>
+<rect x="668" y="452.0" width="210" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#89 · Чек-лист проверок реле · В разработке</title>
+<text x="38" y="495.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#89</text>
+<text x="88" y="495.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Чек-лист проверок реле</text>
+<text x="335" y="495.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">09.11–13.12</text>
+<rect x="458" y="482.0" width="525" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#90 · Испытания реле на стенде · В разработке</title>
+<text x="38" y="525.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#90</text>
+<text x="88" y="525.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Испытания реле на стенде</text>
+<text x="335" y="525.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">09.11–13.12</text>
+<rect x="458" y="512.0" width="525" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#93 · Проверка порогов и связи · Готово</title>
+<text x="38" y="587.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#93</text>
+<text x="88" y="587.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Проверка порогов и связи</text>
+<text x="335" y="587.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">07.12–13.12</text>
+<rect x="878" y="574.0" width="105" height="18" rx="4" fill="#338676"/>
+</g>
+<g><title>#95 · Интерфейс мастера настройки · К работе</title>
+<text x="38" y="617.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#95</text>
+<text x="88" y="617.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Интерфейс мастера настройки</text>
+<text x="335" y="617.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">07.12–13.12</text>
+<rect x="878" y="604.0" width="105" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#96 · Подключение мастера и уведомлений · К работе</title>
+<text x="38" y="647.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#96</text>
+<text x="88" y="647.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Подключение мастера и уведомлений</text>
+<text x="335" y="647.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">07.12–13.12</text>
+<rect x="878" y="634.0" width="105" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#98 · Испытания настроек · К работе</title>
+<text x="38" y="677.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#98</text>
+<text x="88" y="677.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Испытания настроек</text>
+<text x="335" y="677.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">09.11–13.12</text>
+<rect x="458" y="664.0" width="525" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#106 · Чек-лист автономности · К работе</title>
+<text x="38" y="707.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#106</text>
+<text x="88" y="707.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Чек-лист автономности</text>
+<text x="335" y="707.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">30.11–13.12</text>
+<rect x="773" y="694.0" width="210" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#107 · Испытания питания на стенде · К работе</title>
+<text x="38" y="737.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#107</text>
+<text x="88" y="737.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Испытания питания на стенде</text>
+<text x="335" y="737.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">30.11–13.12</text>
+<rect x="773" y="724.0" width="210" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#110 · Транспорт Bluetooth SPP · Готово</title>
+<text x="38" y="799.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#110</text>
+<text x="88" y="799.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Транспорт Bluetooth SPP</text>
+<text x="335" y="799.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">30.11–13.12</text>
+<rect x="773" y="786.0" width="210" height="18" rx="4" fill="#338676"/>
+</g>
+<g><title>#112 · Управление реле с телефона · В разработке</title>
+<text x="38" y="829.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#112</text>
+<text x="88" y="829.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Управление реле с телефона</text>
+<text x="335" y="829.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">30.11–13.12</text>
+<rect x="773" y="816.0" width="210" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#114 · Интеграция с платой и смена клиента · К работе</title>
+<text x="38" y="859.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#114</text>
+<text x="88" y="859.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Интеграция с платой и смена клиента</text>
+<text x="335" y="859.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">30.11–13.12</text>
+<rect x="773" y="846.0" width="210" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#115 · Тест-кейсы Android · На проверке</title>
+<text x="38" y="889.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#115</text>
+<text x="88" y="889.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Тест-кейсы Android</text>
+<text x="335" y="889.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">09.11–13.12</text>
+<rect x="458" y="876.0" width="525" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#116 · Испытания на реальных телефонах · К работе</title>
+<text x="38" y="919.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#116</text>
+<text x="88" y="919.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Испытания на реальных телефонах</text>
+<text x="335" y="919.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">30.11–13.12</text>
+<rect x="773" y="906.0" width="210" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#117 · Сквозная регрессия · К работе</title>
+<text x="38" y="981.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#117</text>
+<text x="88" y="981.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Сквозная регрессия</text>
+<text x="335" y="981.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">14.12–20.12</text>
+<rect x="983" y="968.0" width="105" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#123 · Финальная сборка релиза · К работе</title>
+<text x="38" y="1011.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#123</text>
+<text x="88" y="1011.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Финальная сборка релиза</text>
+<text x="335" y="1011.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">19.12–21.12</text>
+<rect x="1058" y="998.0" width="45" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#124 · Приёмка UAT · К работе</title>
+<text x="38" y="1041.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#124</text>
+<text x="88" y="1041.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Приёмка UAT</text>
+<text x="335" y="1041.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">22.12–23.12</text>
+<rect x="1103" y="1028.0" width="30" height="18" rx="4" fill="#547698"/>
+</g>
+<g><title>#125 · Защита проекта · К работе</title>
+<text x="38" y="1071.0" font-size="12" fill="#225C7F" font-weight="700" text-anchor="start">#125</text>
+<text x="88" y="1071.0" font-size="12.5" fill="#152C42" font-weight="400" text-anchor="start">Защита проекта</text>
+<text x="335" y="1071.0" font-size="12" fill="#52697C" font-weight="400" text-anchor="start">25.12</text>
+<rect x="1148" y="1058.0" width="15" height="18" rx="4" fill="#547698"/>
+</g>
+<text x="28" y="1113" font-size="14" fill="#152C42" font-weight="700" text-anchor="start">Стрелка идёт от результата к задаче, для завершения которой он нужен. Полосы могут пересекаться по датам.</text>
+<text x="28" y="1137" font-size="13" fill="#52697C" font-weight="400" text-anchor="start">Плановая цепочка сдачи: интеграционные испытания → регрессия → финальная сборка → UAT → защита.</text>
+</g></svg>
