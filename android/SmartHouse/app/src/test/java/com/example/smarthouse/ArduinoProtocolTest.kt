@@ -49,6 +49,32 @@ class ArduinoProtocolTest {
     }
 
     @Test
+    fun skipsInvalidCompleteFrameAndKeepsReceiving() {
+        val invalid = live.replace("12-7;", "12-8;").replace("L:620", "L:1024")
+        val wire = listOf(live, invalid, legacy).joinToString("\r\n", postfix = "\r\n")
+        val saved = mutableListOf<String>()
+        val acknowledgements = mutableListOf<String>()
+        val readings = mutableListOf<RoomReading>()
+
+        ArduinoProtocol.receive(
+            wire.byteInputStream(),
+            zone,
+            { receivedAt },
+            save = { packet ->
+                saved.add(packet.id)
+                val room = if (packet.hasDeviceTime) DEFAULT_ROOM else UNASSIGNED_ROOM
+                ArduinoSave.New(room.id)
+            },
+            send = acknowledgements::add,
+            onSaved = readings::add,
+        )
+
+        assertEquals(listOf("12-7", "legacy-42"), saved)
+        assertEquals(listOf("ACK:12-7\n", "ACK:legacy-42\n"), acknowledgements)
+        assertEquals(listOf(DEFAULT_ROOM.id, UNASSIGNED_ROOM.id), readings.map { it.roomId })
+    }
+
+    @Test
     fun confirmsSavedAndRepeatedFramesAfterPersistenceAndSkipsIncompleteInput() {
         val calls = mutableListOf<String>()
         val wire = ("x".repeat(130) + "\n" + live + "\r\n" + live + "\n" + legacy).byteInputStream()
