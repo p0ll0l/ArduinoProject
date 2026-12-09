@@ -1,5 +1,6 @@
 package com.example.smarthouse
 
+import android.content.Context
 import android.os.SystemClock
 import android.view.View
 import androidx.test.core.app.ActivityScenario
@@ -10,8 +11,10 @@ import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.time.ZoneId
 import java.util.UUID
 import org.hamcrest.CoreMatchers.allOf
+import org.hamcrest.CoreMatchers.startsWith
 import org.hamcrest.Matcher
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -30,6 +33,40 @@ class DashboardFlowTest {
                 if (SystemClock.elapsedRealtime() - start > timeout) throw e
             }
             SystemClock.sleep(120)
+        }
+    }
+
+    @Test
+    fun showsMissingSensorValuesAndDistinguishesReceivedTimeFromDeviceTime() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val session = Session(ctx)
+        assumeTrue("Requires a new installation without a user profile", session.owner == null)
+        val profile = session.enter("QA Reading", UUID.randomUUID().toString(), true)
+        try {
+            val packet = checkNotNull(
+                ArduinoProtocol.parse(
+                    "DATA:12-7;T:NA;H:NA;L:0;CO:1023;DT:NO_RTC",
+                    System.currentTimeMillis(),
+                    ZoneId.systemDefault(),
+                )
+            )
+            History(ctx, profile.databaseName).use {
+                it.saveArduino("arduino:test", packet)
+            }
+            ctx.getSharedPreferences(profile.preferencesName, Context.MODE_PRIVATE)
+                .edit().putLong("selectedRoom", UNASSIGNED_ROOM.id).commit()
+            ActivityScenario.launch(MainActivity::class.java).use {
+                awaitVisible(withText(startsWith("Время замера неизвестно · Принято ")))
+                awaitVisible(allOf(withText("Нет данных"), hasSibling(withText("Температура"))))
+                awaitVisible(allOf(withText("Нет данных"), hasSibling(withText("Влажность"))))
+                onView(withContentDescription("Устройство")).perform(click())
+                onView(withText("Свет: 0 отсчётов АЦП\nMQ-7: 1023 отсчётов АЦП"))
+                    .perform(scrollTo()).check(matches(isDisplayed()))
+            }
+        } finally {
+            ctx.deleteSharedPreferences(profile.preferencesName)
+            ctx.deleteDatabase(profile.databaseName)
+            ctx.deleteSharedPreferences("local_account")
         }
     }
 

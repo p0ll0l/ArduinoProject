@@ -24,6 +24,7 @@ data class Reading(
     val humidity: Double?,
     val light: Int?,
     val coRaw: Int?,
+    val hasDeviceTime: Boolean = true,
 )
 
 internal data class RoomReading(val roomId: Long, val reading: Reading)
