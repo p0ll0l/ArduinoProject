@@ -61,6 +61,13 @@ class MissingReadingTests(unittest.TestCase):
         self.assertFalse(rule_matches(r, {"humidity": 50.0, "light": 1, "motion": False}, "день"))
         self.assertFalse(rule_matches(r, {**SENSORS, "temperature": None}, "день"))
 
+    def test_motion_rule_without_a_motion_sensor_does_not_match_and_does_not_raise(self):
+        # Реальная плата не передаёт движение: ключа "motion" в показаниях нет.
+        readings = {"temperature": 20.0, "humidity": 50.0, "light": 10}
+        self.assertFalse(rule_matches(rule(motion=True), readings, "день"))
+        self.assertFalse(rule_matches(rule(motion=False), readings, "день"))
+        self.assertFalse(rule_matches(rule(motion=True), {**readings, "motion": None}, "день"))
+
     def test_rule_on_working_sensor_still_matches_when_another_sensor_failed(self):
         r = rule(humidity=">40")
         self.assertTrue(rule_matches(r, {**SENSORS, "temperature": None}, "день"))
