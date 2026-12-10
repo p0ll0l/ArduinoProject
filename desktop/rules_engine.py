@@ -100,8 +100,11 @@ def rule_matches(rule: dict, sensors: dict, time_of_day: str) -> bool:
             return False
     if rule.get("time_of_day") and rule["time_of_day"] != time_of_day:
         return False
-    if "motion" in rule and rule["motion"] != bool(sensors["motion"]):
-        return False
+    if "motion" in rule:
+        # У платы нет датчика движения: нет показания, значит, условие не выполнено.
+        motion = sensors.get("motion")
+        if motion is None or rule["motion"] != bool(motion):
+            return False
     return True
 
 
