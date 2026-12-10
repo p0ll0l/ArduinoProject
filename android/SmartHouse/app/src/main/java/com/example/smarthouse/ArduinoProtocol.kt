@@ -47,6 +47,7 @@ internal object ArduinoProtocol {
         val lightValue = light.toInt()
         val coValue = co.toInt()
         if (lightValue > 1023 || coValue > 1023) return null
+        val humidityValue = humidity.toDoubleOrNull()?.takeIf { it in 0.0..100.0 }
         val time =
             if (date == "NO_RTC") receivedAt
             else
@@ -59,7 +60,7 @@ internal object ArduinoProtocol {
             id,
             payload,
             Reading(
-                time, temp.toDoubleOrNull(), humidity.toDoubleOrNull(), lightValue, coValue,
+                time, temp.toDoubleOrNull(), humidityValue, lightValue, coValue,
                 hasDeviceTime = date != "NO_RTC",
             ),
         )

@@ -36,6 +36,18 @@ class ArduinoProtocolTest {
     }
 
     @Test
+    fun keepsOtherReadingsWhenHumidityIsOutsideTheSensorRange() {
+        val humidityReadings = listOf("-0.1" to null, "100.1" to null, "0.0" to 0.0, "100.0" to 100.0)
+        for ((reported, expected) in humidityReadings) {
+            val line = live.replace("H:45.2", "H:$reported")
+            val packet = checkNotNull(ArduinoProtocol.parse(line, receivedAt, zone))
+            assertEquals("H:$reported", expected, packet.reading.humidity)
+            assertEquals(24.5, packet.reading.temperature)
+            assertEquals(line.substringAfter(';'), packet.payload)
+        }
+    }
+
+    @Test
     fun rejectsInvalidDatesAnalogValuesAndTrailingFields() {
         val invalid =
             listOf(
