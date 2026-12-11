@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.pm.PackageManager.PERMISSION_DENIED
 import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
@@ -50,15 +51,13 @@ class PermissionFlowTest {
             assertTrue(device.wait(Until.hasObject(By.text("Подключить Arduino").enabled(true)), 10_000))
             val connect = onView(withText("Подключить Arduino"))
             connect.perform(scrollTo(), click())
-            choosePermission("deny")
-            assertEquals(PERMISSION_DENIED, context.checkSelfPermission(permission))
+            choosePermission(permission, grant = false)
             onView(withContentDescription("Обзор")).perform(click())
             onView(withText("Гостиная")).check(matches(isDisplayed()))
             onView(withContentDescription("Устройство")).perform(click())
 
             connect.perform(scrollTo(), click())
-            choosePermission("allow")
-            assertEquals(PERMISSION_GRANTED, context.checkSelfPermission(permission))
+            choosePermission(permission, grant = true)
             val opensSetup = By.text(Pattern.compile("Сопряжение Arduino|Модуль Arduino"))
             assertTrue(
                 "Arduino setup should open after granting permission",
@@ -77,15 +76,13 @@ class PermissionFlowTest {
             val station = context.getSharedPreferences(profile.preferencesName, Context.MODE_PRIVATE)
             val toggle = onView(withContentDescription("Уведомления о порогах"))
             toggle.perform(scrollTo(), click())
-            choosePermission("deny")
-            assertEquals(PERMISSION_DENIED, context.checkSelfPermission(permission))
+            choosePermission(permission, grant = false)
             toggle.check(matches(isNotChecked()))
             assertFalse(station.getBoolean("alerts", false))
             assertTrue(notifications.activeNotifications.isEmpty())
 
             toggle.perform(scrollTo(), click())
-            choosePermission("allow")
-            assertEquals(PERMISSION_GRANTED, context.checkSelfPermission(permission))
+            choosePermission(permission, grant = true)
             toggle.check(matches(isChecked()))
             assertTrue(station.getBoolean("alerts", false))
         }
@@ -114,7 +111,9 @@ class PermissionFlowTest {
         }
     }
 
-    private fun choosePermission(choice: String) {
+    private fun choosePermission(permission: String, grant: Boolean) {
+        val choice = if (grant) "allow" else "deny"
+        val expected = if (grant) PERMISSION_GRANTED else PERMISSION_DENIED
         val resourceId = Pattern.compile(
             "(com\\.android|com\\.google\\.android)\\.permissioncontroller:id/permission_${choice}_button"
         )
@@ -124,6 +123,14 @@ class PermissionFlowTest {
         )
         assertNotNull("System permission dialog did not offer $choice", button)
         button!!.click()
+        assertTrue("System permission dialog did not close", device.wait(Until.gone(By.res(resourceId)), 5_000))
+
+        // The permission controller can apply the change after its button is clicked.
+        val deadline = SystemClock.elapsedRealtime() + 5_000
+        while (context.checkSelfPermission(permission) != expected && SystemClock.elapsedRealtime() < deadline) {
+            SystemClock.sleep(50)
+        }
+        assertEquals("Permission state after $choice", expected, context.checkSelfPermission(permission))
         device.waitForIdle()
         instrumentation.waitForIdleSync()
     }

@@ -895,11 +895,9 @@ class MainActivity : Activity() {
             body.gap(14)
             body.put(hero(selectedRoom.name, "МОЙ ДОМ", "Arduino"), -1, 126)
             body.gap(18)
-            val section = row()
-            section.put(label("Последний замер", 20f, ink, true), 0, -2, 1f)
+            body.put(label("Последний замер", 20f, ink, true))
             val time = label("—", 12f, muted)
-            section.put(time, -2)
-            body.put(section)
+            body.put(time)
             body.gap(9)
             val metrics = row()
             fun metricCard(m: Metric): Pair<LinearLayout, TextView> {
@@ -970,9 +968,12 @@ class MainActivity : Activity() {
             }
             body.put(tile)
             updateLive = { r ->
-                time.text = dateText(r.time, "d MMM, HH:mm:ss")
-                t.text = r.temperature?.let { number(it) + " °C" } ?: "—"
-                h.text = r.humidity?.let { number(it) + " %" } ?: "—"
+                val timestamp = dateText(r.time, "d MMM, HH:mm:ss")
+                time.text = if (r.hasDeviceTime) timestamp else "Время замера неизвестно · Принято $timestamp"
+                t.text = r.temperature?.let { number(it) + " °C" } ?: "Нет данных"
+                h.text = r.humidity?.let { number(it) + " %" } ?: "Нет данных"
+                t.textSize = if (r.temperature == null) 16f else 29f
+                h.textSize = if (r.humidity == null) 16f else 29f
                 emptyReadings.visibility = View.GONE
             }
         }
@@ -1169,10 +1170,8 @@ class MainActivity : Activity() {
             body.put(notify)
             updateLive = { r ->
                 extraValue.text =
-                    "Свет: " +
-                        (r.light?.toString() ?: "—") +
-                        " / 1023    ·    CO: " +
-                        (r.coRaw?.let { "$it / 1023" } ?: "датчик отключён")
+                    "Свет: " + (r.light?.let { "$it отсчётов АЦП" } ?: "нет данных") +
+                        "\nMQ-7: " + (r.coRaw?.let { "$it отсчётов АЦП" } ?: "нет данных")
             }
         }
 
