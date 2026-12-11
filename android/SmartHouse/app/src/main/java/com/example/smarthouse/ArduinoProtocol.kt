@@ -31,7 +31,7 @@ internal class ArduinoRecordConflict :
 internal object ArduinoProtocol {
     const val READY = "READY\n"
     private const val MAX_LINE = 128
-    private val dataHeader = "DATA:".toByteArray(Charsets.US_ASCII)
+    private val headers = listOf("DATA:", "RELAY").map { it.toByteArray(Charsets.US_ASCII) }
     private val frame =
         Regex(
             """DATA:([0-9]{1,10}-[0-9]{1,10}|legacy-[0-9]{1,10});(T:(-?[0-9]+\.[0-9]|NA);H:(-?[0-9]+\.[0-9]|NA);L:([0-9]{1,4});CO:([0-9]{1,4});DT:(NO_RTC|[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}))"""
@@ -74,9 +74,11 @@ internal object ArduinoProtocol {
         save: (ArduinoPacket) -> ArduinoSave,
         send: (String) -> Unit,
         onSaved: (RoomReading) -> Unit,
+        onRelay: (RelayReply) -> Unit = {},
     ) {
         val line = ByteArray(MAX_LINE)
         var size = 0
+        var header: ByteArray? = null
         var headerBytes = 0
         val chunk = ByteArray(256)
         while (true) {
@@ -84,25 +86,28 @@ internal object ArduinoProtocol {
             if (count < 0) return
             for (index in 0 until count) {
                 val byte = chunk[index]
-                headerBytes =
-                    when (byte) {
-                        dataHeader[headerBytes] -> headerBytes + 1
-                        dataHeader[0] -> 1
-                        else -> 0
+                val candidate = header
+                if (candidate != null && byte == candidate[headerBytes]) {
+                    if (++headerBytes == candidate.size) {
+                        // A frame prefix cannot appear in a valid payload.
+                        candidate.copyInto(line)
+                        size = candidate.size
+                        header = null
+                        continue
                     }
-                if (headerBytes == dataHeader.size) {
-                    // DATA: cannot appear in a valid payload. Discard bytes from a previous frame.
-                    dataHeader.copyInto(line)
-                    size = dataHeader.size
-                    headerBytes = 0
-                    continue
+                } else {
+                    header = headers.firstOrNull { byte == it[0] }
+                    headerBytes = 1
                 }
                 if (size == 0) continue
                 if (byte == 10.toByte()) {
-                    val packet =
-                        parse(String(line, 0, size, Charsets.US_ASCII).trimEnd('\r'), clock(), zone)
+                    val frame = String(line, 0, size, Charsets.US_ASCII).trimEnd('\r')
                     size = 0
-                    if (packet == null) continue
+                    if (frame.startsWith("RELAY")) {
+                        RelayReply.parse(frame)?.let(onRelay)
+                        continue
+                    }
+                    val packet = parse(frame, clock(), zone) ?: continue
                     val stored = save(packet)
                     if (stored == ArduinoSave.CONFLICT) throw ArduinoRecordConflict()
                     try {

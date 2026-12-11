@@ -174,6 +174,36 @@ class StationTest {
     }
 
     @Test
+    fun receivedAnalogReadingsAppearInDayAndWeekHistoryByRoom() {
+        val bedroom = history.addRoom("Спальня")
+        val cutoff = Instant.parse("2026-11-17T20:30:00Z").toEpochMilli()
+        history.assignRoom(source, DEFAULT_ROOM.id, cutoff - 7 * DAY)
+        history.assignRoom(source, bedroom.id, cutoff)
+        val early = "DATA:12-1;T:NA;H:NA;L:0;CO:1023;DT:2026-11-16 20:30:00"
+        val late = "DATA:12-2;T:21.0;H:50.0;L:1023;CO:0;DT:2026-11-17 20:30:00"
+        val end = cutoff + HOUR
+
+        ArduinoProtocol.receive(
+            "$late\n$early\n$late\n".byteInputStream(),
+            ZoneOffset.UTC,
+            { end },
+            save = { history.saveArduino(source, it) },
+            send = {},
+            onSaved = {},
+        )
+
+        assertEquals(1023, history.latest(bedroom.id)?.light)
+        assertEquals(0, history.latest(bedroom.id)?.coRaw)
+        val bedroomDay = history.summary(bedroom.id, Metric.LIGHT, Period.DAY_VIEW, end)
+        assertEquals(1L, bedroomDay.count)
+        assertEquals(1023.0, bedroomDay.average)
+        assertEquals(0L, history.summary(DEFAULT_ROOM.id, Metric.LIGHT, Period.DAY_VIEW, end).count)
+        val livingRoomWeek = history.summary(DEFAULT_ROOM.id, Metric.CO, Period.WEEK_VIEW, end)
+        assertEquals(1L, livingRoomWeek.count)
+        assertEquals(1023.0, livingRoomWeek.average)
+    }
+
+    @Test
     fun emptyHistoryHasNoGeneratedSamples() {
         assertEquals(listOf(DEFAULT_ROOM), history.rooms())
         assertNull(history.latest(DEFAULT_ROOM.id))

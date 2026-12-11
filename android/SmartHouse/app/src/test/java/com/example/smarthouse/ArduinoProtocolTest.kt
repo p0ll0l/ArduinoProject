@@ -137,6 +137,38 @@ class ArduinoProtocolTest {
     }
 
     @Test
+    fun receivesRelayRepliesBetweenDataFramesWithoutAcknowledgingThem() {
+        val reply = "RELAY:42:1:0:A:H:50:50:0"
+        val error = "RELAYERR:44:EEPROM"
+        val incomplete = live.substringBefore(";H:")
+        val wire = "$live\r\n$incomplete$reply\r\nRELAY:43:2:$legacy\n$error\r\n"
+        val chunks =
+            object : java.io.FilterInputStream(wire.byteInputStream()) {
+                override fun read(b: ByteArray): Int = super.read(b, 0, 2)
+            }
+        val saved = mutableListOf<String>()
+        val acknowledgements = mutableListOf<String>()
+        val replies = mutableListOf<RelayReply>()
+
+        ArduinoProtocol.receive(
+            chunks,
+            zone,
+            { receivedAt },
+            save = {
+                saved.add(it.id)
+                ArduinoSave.New(DEFAULT_ROOM.id)
+            },
+            send = acknowledgements::add,
+            onSaved = {},
+            onRelay = replies::add,
+        )
+
+        assertEquals(listOf("12-7", "legacy-42"), saved)
+        assertEquals(listOf("ACK:12-7\n", "ACK:legacy-42\n"), acknowledgements)
+        assertEquals(listOf(RelayReply.parse(reply), RelayReply.parse(error)), replies)
+    }
+
+    @Test
     fun publishesSavedReadingWhenAcknowledgementFailsAndSkipsTheRetry() {
         val roomId = 42L
         val readings = mutableListOf<RoomReading>()

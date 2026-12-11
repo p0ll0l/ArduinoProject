@@ -41,6 +41,10 @@ class MainActivity : Activity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var connectionStatus = "Arduino не подключён"
     private var updateConnection: ((String) -> Unit)? = null
+    private val relayStates = mutableMapOf<Int, RelayState>()
+    private var relayBusy = false
+    private var relayFeedback = ""
+    private var updateRelays: (() -> Unit)? = null
     private val worker = Executors.newSingleThreadExecutor()
     private val prefs
         get() = getSharedPreferences(checkNotNull(profile).preferencesName, MODE_PRIVATE)
@@ -53,7 +57,7 @@ class MainActivity : Activity() {
     private var metric = Metric.TEMP
     private var last: Reading? = null
     private var stats: Summary? = null
-    private var lastQuery = 0L
+    private var historyRefreshPending = false
     private var request = 0
     private var updateLive: ((Reading) -> Unit)? = null
     private var updatePlot: ((Summary) -> Unit)? = null
@@ -202,8 +206,17 @@ class MainActivity : Activity() {
     private fun stopSource() {
         generation++
         mainHandler.removeCallbacksAndMessages(null)
+        historyRefreshPending = false
         arduinoLink?.stop()
         arduinoLink = null
+        resetRelays()
+    }
+
+    private fun resetRelays() {
+        relayStates.clear()
+        relayFeedback = if (relayBusy) "Связь прервана. Исход команды неизвестен." else ""
+        relayBusy = false
+        updateRelays?.invoke()
     }
 
     private fun startSource() {
@@ -462,8 +475,33 @@ class MainActivity : Activity() {
                             receive(reading)
                         }
                     },
+                    onRelayState = { channel, state ->
+                        if (isCurrent(turn)) {
+                            if (state == null) relayStates.remove(channel)
+                            else relayStates[channel] = state
+                            updateRelays?.invoke()
+                        }
+                    },
+                    onRelayChange = { result ->
+                        if (isCurrent(turn)) {
+                            relayBusy = false
+                            relayFeedback = when (result) {
+                                is RelayChange.Confirmed -> "Arduino подтвердил команду."
+                                is RelayChange.Uncertain ->
+                                    if (result.current != null) "Ответ на команду потерян. Состояние перечитано."
+                                    else "Исход команды неизвестен. Ждём обновления от Arduino."
+                                is RelayChange.Rejected -> when (result.code) {
+                                    "LEVEL" -> "На Arduino не настроен активный уровень реле."
+                                    "EEPROM" -> "Arduino не удалось сохранить правило."
+                                    else -> "Arduino отклонил параметры команды."
+                                }
+                            }
+                            updateRelays?.invoke()
+                        }
+                    },
                     onDisconnected = { message, retry ->
                         if (isCurrent(turn)) {
+                            resetRelays()
                             setConnectionMessage(message)
                             if (retry)
                                 mainHandler.postDelayed(
@@ -564,8 +602,14 @@ class MainActivity : Activity() {
             last = r
             updateLive?.invoke(r)
         }
-        val interval = if ((stats?.count ?: 0L) == 0L) 2_000 else 30_000
-        if (tab == 1 && SystemClock.elapsedRealtime() - lastQuery >= interval) fetch()
+        if (tab == 1 && !historyRefreshPending) {
+            historyRefreshPending = true
+            // Catch up in batches when the Nano delivers its microSD queue.
+            mainHandler.postDelayed({
+                historyRefreshPending = false
+                if (signedIn && foreground && tab == 1) fetch()
+            }, 250)
+        }
     }
 
     private fun checkThreshold(r: Reading) {
@@ -611,7 +655,6 @@ class MainActivity : Activity() {
         val currentPeriod = period
         val roomId = selectedRoom.id
         val activeHistory = db
-        lastQuery = SystemClock.elapsedRealtime()
         worker.execute {
             val result =
                 activeHistory.summary(
@@ -647,6 +690,7 @@ class MainActivity : Activity() {
         updateLive = null
         updatePlot = null
         updateConnection = null
+        updateRelays = null
         root.removeAllViews()
         val previous = account.owner
         val register = registrationRequested || previous == null
@@ -801,6 +845,7 @@ class MainActivity : Activity() {
         updateLive = null
         updatePlot = null
         updateConnection = null
+        updateRelays = null
         root.removeAllViews()
         with(ui) {
             val header =
@@ -906,17 +951,22 @@ class MainActivity : Activity() {
             body.gap(9)
             val metrics = row()
             fun metricCard(m: Metric): Pair<LinearLayout, TextView> {
-                val temp = m == Metric.TEMP
-                val accent = if (temp) terra else lake
+                val warm = m == Metric.TEMP || m == Metric.LIGHT
+                val accent = if (warm) terra else lake
                 val tile =
-                    panel(if (temp) color("#F8EBDD") else color("#E4EFF0"), 17, null).apply {
+                    panel(if (warm) color("#F8EBDD") else color("#E4EFF0"), 17, null).apply {
                         pad(13)
                     }
                 tile.put(
                     icon(
-                        if (temp) "temp" else "drop",
+                        when (m) {
+                            Metric.TEMP -> "temp"
+                            Metric.HUM -> "drop"
+                            Metric.LIGHT -> "bolt"
+                            Metric.CO -> "wave"
+                        },
                         accent,
-                        if (temp) color("#F0D9C4") else color("#CFE3E5"),
+                        if (warm) color("#F0D9C4") else color("#CFE3E5"),
                         18,
                     ),
                     31,
@@ -925,7 +975,7 @@ class MainActivity : Activity() {
                 tile.gap(10)
                 tile.put(label(m.label, 13f, accent, true))
                 tile.gap(5)
-                val value = label("—", 29f, ink, true)
+                val value = label("—", if (m == Metric.LIGHT || m == Metric.CO) 19f else 29f, ink, true)
                 tile.put(value)
                 tile.contentDescription = m.label + ", открыть историю"
                 tile.setOnClickListener {
@@ -944,6 +994,14 @@ class MainActivity : Activity() {
             metrics.gap(10)
             metrics.put(hTile, 0, -2, 1f)
             body.put(metrics)
+            body.gap(10)
+            val sensors = row()
+            val (lightTile, lightValue) = metricCard(Metric.LIGHT)
+            val (coTile, coValue) = metricCard(Metric.CO)
+            sensors.put(lightTile, 0, -2, 1f)
+            sensors.gap(10)
+            sensors.put(coTile, 0, -2, 1f)
+            body.put(sensors)
             val emptyReadings =
                 label(
                     if (selectedRoom.id == UNASSIGNED_ROOM.id)
@@ -979,10 +1037,14 @@ class MainActivity : Activity() {
                     else "Время замера неизвестно. Принято $timestamp"
                 t.text = readingValue(r.temperature, Metric.TEMP.unit)
                 h.text = readingValue(r.humidity, Metric.HUM.unit)
+                lightValue.text = analogValue(r.light)
+                coValue.text = analogValue(r.coRaw)
                 tTile.contentDescription =
                     "Температура ${r.temperature?.let { t.text } ?: "недоступна"}. Открыть историю"
                 hTile.contentDescription =
                     "Влажность ${r.humidity?.let { h.text } ?: "недоступна"}. Открыть историю"
+                lightTile.contentDescription = "Освещённость: ${lightValue.text}. Открыть историю"
+                coTile.contentDescription = "Угарный газ MQ-7: ${coValue.text}. Открыть историю"
                 emptyReadings.visibility = View.GONE
             }
         }
@@ -1030,15 +1092,18 @@ class MainActivity : Activity() {
             val hint = label("", 12f, muted)
             graph.put(hint)
             body.gap(10)
-            body.put(
-                tabs(listOf("Температура", "Влажность"), metric.ordinal) { i ->
-                    authorized {
-                        metric = Metric.entries[i]
-                        stats = null
-                        drawStation()
+            Metric.entries.chunked(2).forEach { metrics ->
+                body.put(
+                    tabs(metrics.map { it.shortLabel }, metrics.indexOf(metric)) { i ->
+                        authorized {
+                            metric = metrics[i]
+                            stats = null
+                            drawStation()
+                        }
                     }
-                }
-            )
+                )
+                body.gap(4)
+            }
             body.gap(18)
             body.put(label("Сводка за период", 19f, ink, true))
             body.gap(9)
@@ -1151,6 +1216,8 @@ class MainActivity : Activity() {
             extra.put(extraValue)
             body.put(extra)
             body.gap(12)
+            relayPanel()
+            body.gap(12)
             val notify = panel()
             val enabled = prefs.getBoolean("alerts", false)
             val alerts =
@@ -1181,6 +1248,53 @@ class MainActivity : Activity() {
                 extraValue.text =
                     "Свет: ${analogValue(r.light)}\nMQ-7: ${analogValue(r.coRaw)}"
             }
+        }
+
+    private fun relayPanel() =
+        with(ui) {
+            val panel = panel()
+            panel.put(label("Реле Arduino", 16f, ink, true))
+            val channels = (1..2).map { channel ->
+                panel.gap(10)
+                val status = label("Ожидаем состояние от Arduino", 13f, muted)
+                panel.put(label("Реле $channel", 14f, ink, true))
+                panel.put(status)
+                panel.gap(5)
+                val control = action("Управлять реле $channel", sage, pine) {
+                    authorized {
+                        val link = arduinoLink
+                        val state = relayStates[channel]
+                        if (link != null && state != null && !relayBusy) {
+                            showRelayControls(this@MainActivity, ui, state) { command ->
+                                authorized {
+                                    if (arduinoLink === link && !relayBusy) {
+                                        relayBusy = link.changeRelay(channel, command)
+                                        relayFeedback = if (relayBusy) "Ждём ответ Arduino…"
+                                        else "Bluetooth-соединение недоступно."
+                                        updateRelays?.invoke()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                panel.put(control)
+                status to control
+            }
+            val feedback = label("", 13f, muted)
+            panel.gap(8)
+            panel.put(feedback)
+            updateRelays = {
+                channels.forEachIndexed { index, (status, control) ->
+                    val state = relayStates[index + 1]
+                    status.text = state?.description() ?: "Ожидаем состояние от Arduino"
+                    control.isEnabled = state != null && !relayBusy
+                }
+                feedback.text = relayFeedback
+                feedback.visibility = if (relayFeedback.isEmpty()) View.GONE else View.VISIBLE
+            }
+            updateRelays?.invoke()
+            body.put(panel)
         }
 
     private fun readingValue(value: Double?, unit: String): String =
