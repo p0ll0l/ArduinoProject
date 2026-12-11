@@ -71,24 +71,35 @@ class StoreReadingTests(unittest.TestCase):
             store_reading(db, DEVICE, reading)
 
 
+class FakePort:
+    """Simulated serial port."""
+
+    def __init__(self):
+        self.writes = []
+
+    def write(self, message):
+        self.writes.append(message)
+        return len(message)
+
+
 class HandleLineTests(unittest.TestCase):
 
     def test_ack_is_sent_after_successful_storage(self):
         db = make_db(inserted=(1,))
-        port = MagicMock()
+        port = FakePort()
 
         handle_line(db, port, DEVICE, FRAME)
 
         db.transaction.return_value.__exit__.assert_called_once()
-        port.write.assert_called_once_with(b"ACK:7-1\n")
+        self.assertEqual(port.writes, [b"ACK:7-1\n"])
 
     def test_invalid_frame_does_not_receive_ack(self):
         db = make_db(inserted=(1,))
-        port = MagicMock()
+        port = FakePort()
 
         handle_line(db, port, DEVICE, b"INVALID DATA")
 
-        port.write.assert_not_called()
+        self.assertEqual(port.writes, [])
         db.execute.assert_not_called()
 
     def test_conflicting_duplicate_does_not_receive_ack(self):
@@ -97,11 +108,11 @@ class HandleLineTests(unittest.TestCase):
             inserted=None,
             previous=("different payload",)
         )
-        port = MagicMock()
+        port = FakePort()
 
         handle_line(db, port, DEVICE, FRAME)
 
-        port.write.assert_not_called()
+        self.assertEqual(port.writes, [])
 
 
 if __name__ == "__main__":
