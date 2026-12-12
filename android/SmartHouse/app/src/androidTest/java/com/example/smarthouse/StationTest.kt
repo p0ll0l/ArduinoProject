@@ -52,7 +52,7 @@ class StationTest {
         val reading = Reading(at, t, h, 620, 310)
         history.saveArduino(
             deviceId,
-            ArduinoPacket("1-${++nextId}", "reading", reading, hasDeviceTime = true),
+            ArduinoPacket("1-${++nextId}", "reading", reading),
         )
     }
 
@@ -176,6 +176,70 @@ class StationTest {
     }
 
     @Test
+    fun receivedAnalogReadingsAppearInDayAndWeekHistoryByRoom() {
+        val bedroom = history.addRoom("Спальня")
+        val cutoff = Instant.parse("2026-11-17T20:30:00Z").toEpochMilli()
+        history.assignRoom(source, DEFAULT_ROOM.id, cutoff - 7 * DAY)
+        history.assignRoom(source, bedroom.id, cutoff)
+        val early = "DATA:12-1;T:NA;H:NA;L:0;CO:1023;DT:2026-11-16 20:30:00"
+        val late = "DATA:12-2;T:21.0;H:50.0;L:1023;CO:0;DT:2026-11-17 20:30:00"
+        val end = cutoff + HOUR
+
+        ArduinoProtocol.receive(
+            "$late\n$early\n$late\n".byteInputStream(),
+            ZoneOffset.UTC,
+            { end },
+            save = { history.saveArduino(source, it) },
+            send = {},
+            onSaved = {},
+        )
+
+        assertEquals(1023, history.latest(bedroom.id)?.light)
+        assertEquals(0, history.latest(bedroom.id)?.coRaw)
+        val bedroomDay = history.summary(bedroom.id, Metric.LIGHT, Period.DAY_VIEW, end)
+        assertEquals(1L, bedroomDay.count)
+        assertEquals(1023.0, bedroomDay.average)
+        assertEquals(0L, history.summary(DEFAULT_ROOM.id, Metric.LIGHT, Period.DAY_VIEW, end).count)
+        val livingRoomWeek = history.summary(DEFAULT_ROOM.id, Metric.CO, Period.WEEK_VIEW, end)
+        assertEquals(1L, livingRoomWeek.count)
+        assertEquals(1023.0, livingRoomWeek.average)
+    }
+
+    @Test
+    fun importsMicroSdBeforeShowingALiveSampleAndKeepsRoomHistory() {
+        val bedroom = history.addRoom("Спальня")
+        val moveTime = Instant.parse("2026-12-11T20:00:05Z").toEpochMilli()
+        history.assignRoom(source, DEFAULT_ROOM.id, moveTime - HOUR)
+        history.assignRoom(source, bedroom.id, moveTime)
+        val archived = "DATA:12-1;T:22.0;H:45.0;L:212;CO:317;DT:2026-12-11 20:00:00"
+        val live = "DATA:12-2;T:23.0;H:47.0;L:230;CO:332;DT:2026-12-11 20:00:10"
+        val readings = mutableListOf<RoomReading>()
+        val commands = mutableListOf<String>()
+        val archive = ArduinoArchiveSync(
+            now = { 0L },
+            onBegin = {},
+            onEnd = {
+                assertEquals(1, it)
+                assertEquals(212, history.latest(DEFAULT_ROOM.id)?.light)
+                assertTrue(readings.isEmpty())
+                commands += ArduinoProtocol.READY
+            },
+        )
+        ArduinoProtocol.receive(
+            "SD BEGIN\n$archived\nSD END\n$archived\n$live\n".byteInputStream(),
+            ZoneOffset.UTC, { moveTime + 10_000 },
+            save = { history.saveArduino(source, it) },
+            send = commands::add,
+            onSaved = readings::add,
+            archive = archive,
+        )
+        assertEquals(listOf("READY\n", "ACK:12-1\n", "ACK:12-2\n"), commands)
+        assertEquals(bedroom.id, readings.single().roomId)
+        assertEquals(332, history.latest(bedroom.id)?.coRaw)
+        assertEquals(1L, history.summary(DEFAULT_ROOM.id, Metric.CO, Period.DAY_VIEW, moveTime + 10_000).count)
+    }
+
+    @Test
     fun emptyHistoryHasNoGeneratedSamples() {
         assertEquals(listOf(DEFAULT_ROOM), history.rooms())
         assertNull(history.latest(DEFAULT_ROOM.id))
@@ -258,8 +322,7 @@ class StationTest {
             ArduinoPacket(
                 "1-2",
                 "T:22.0;DT:NO_RTC",
-                Reading(now + 1, 22.0, null, 620, 310),
-                hasDeviceTime = false,
+                Reading(now + 1, 22.0, null, 620, 310, hasDeviceTime = false),
             )
         assertEquals(ArduinoSave.New(UNASSIGNED_ROOM.id), history.saveArduino(source, noClock))
         val second = history.addRoom("  Зал  ")
@@ -272,6 +335,9 @@ class StationTest {
         )
         assertNull(history.latest(DEFAULT_ROOM.id))
         assertNull(history.latest(second.id))
+        val latest = checkNotNull(history.latest(UNASSIGNED_ROOM.id))
+        assertEquals(now + 1, latest.time)
+        assertFalse(latest.hasDeviceTime)
     }
 
     @Test
@@ -280,7 +346,7 @@ class StationTest {
         history.assignRoom(source, DEFAULT_ROOM.id, Long.MIN_VALUE)
         history.assignRoom("arduino:two", bedroom.id, Long.MIN_VALUE)
         val reading = Reading(now, 24.5, null, 620, 310)
-        val original = ArduinoPacket("12-7", "original", reading, hasDeviceTime = true)
+        val original = ArduinoPacket("12-7", "original", reading)
         assertEquals(ArduinoSave.New(DEFAULT_ROOM.id), history.saveArduino(source, original))
         history.close()
         history = History(device, tag)
@@ -411,6 +477,8 @@ class StationTest {
         history = History(device, tag)
         assertEquals(23.5, history.latest(DEFAULT_ROOM.id)?.temperature)
         assertEquals(22.5, history.latest(UNASSIGNED_ROOM.id)?.temperature)
+        assertTrue(checkNotNull(history.latest(DEFAULT_ROOM.id)).hasDeviceTime)
+        assertFalse(checkNotNull(history.latest(UNASSIGNED_ROOM.id)).hasDeviceTime)
         assertEquals(1L, history.summary(DEFAULT_ROOM.id, Metric.TEMP, Period.DAY_VIEW, now).count)
         assertEquals(DEFAULT_ROOM.id, history.currentRoom(source))
     }

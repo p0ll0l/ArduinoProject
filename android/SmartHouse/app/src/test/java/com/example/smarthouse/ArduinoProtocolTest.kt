@@ -36,6 +36,18 @@ class ArduinoProtocolTest {
     }
 
     @Test
+    fun keepsOtherReadingsWhenHumidityIsOutsideTheSensorRange() {
+        val humidityReadings = listOf("-0.1" to null, "100.1" to null, "0.0" to 0.0, "100.0" to 100.0)
+        for ((reported, expected) in humidityReadings) {
+            val line = live.replace("H:45.2", "H:$reported")
+            val packet = checkNotNull(ArduinoProtocol.parse(line, receivedAt, zone))
+            assertEquals("H:$reported", expected, packet.reading.humidity)
+            assertEquals(24.5, packet.reading.temperature)
+            assertEquals(line.substringAfter(';'), packet.payload)
+        }
+    }
+
+    @Test
     fun rejectsInvalidDatesAnalogValuesAndTrailingFields() {
         val invalid =
             listOf(
@@ -46,6 +58,32 @@ class ArduinoProtocolTest {
                 live.substringBefore(";DT:"),
             )
         invalid.forEach { assertNull(it, ArduinoProtocol.parse(it, receivedAt, zone)) }
+    }
+
+    @Test
+    fun skipsInvalidCompleteFrameAndKeepsReceiving() {
+        val invalid = live.replace("12-7;", "12-8;").replace("L:620", "L:1024")
+        val wire = listOf(live, invalid, legacy).joinToString("\r\n", postfix = "\r\n")
+        val saved = mutableListOf<String>()
+        val acknowledgements = mutableListOf<String>()
+        val readings = mutableListOf<RoomReading>()
+
+        ArduinoProtocol.receive(
+            wire.byteInputStream(),
+            zone,
+            { receivedAt },
+            save = { packet ->
+                saved.add(packet.id)
+                val room = if (packet.hasDeviceTime) DEFAULT_ROOM else UNASSIGNED_ROOM
+                ArduinoSave.New(room.id)
+            },
+            send = acknowledgements::add,
+            onSaved = readings::add,
+        )
+
+        assertEquals(listOf("12-7", "legacy-42"), saved)
+        assertEquals(listOf("ACK:12-7\n", "ACK:legacy-42\n"), acknowledgements)
+        assertEquals(listOf(DEFAULT_ROOM.id, UNASSIGNED_ROOM.id), readings.map { it.roomId })
     }
 
     @Test
@@ -96,6 +134,38 @@ class ArduinoProtocolTest {
         )
         assertEquals(listOf("12-7", "legacy-42"), saved)
         assertEquals(listOf("ACK:12-7\n", "ACK:legacy-42\n"), acknowledgements)
+    }
+
+    @Test
+    fun receivesRelayRepliesBetweenDataFramesWithoutAcknowledgingThem() {
+        val reply = "RELAY:42:1:0:A:H:50:50:0"
+        val error = "RELAYERR:44:EEPROM"
+        val incomplete = live.substringBefore(";H:")
+        val wire = "$live\r\n$incomplete$reply\r\nRELAY:43:2:$legacy\n$error\r\n"
+        val chunks =
+            object : java.io.FilterInputStream(wire.byteInputStream()) {
+                override fun read(b: ByteArray): Int = super.read(b, 0, 2)
+            }
+        val saved = mutableListOf<String>()
+        val acknowledgements = mutableListOf<String>()
+        val replies = mutableListOf<RelayReply>()
+
+        ArduinoProtocol.receive(
+            chunks,
+            zone,
+            { receivedAt },
+            save = {
+                saved.add(it.id)
+                ArduinoSave.New(DEFAULT_ROOM.id)
+            },
+            send = acknowledgements::add,
+            onSaved = {},
+            onRelay = replies::add,
+        )
+
+        assertEquals(listOf("12-7", "legacy-42"), saved)
+        assertEquals(listOf("ACK:12-7\n", "ACK:legacy-42\n"), acknowledgements)
+        assertEquals(listOf(RelayReply.parse(reply), RelayReply.parse(error)), replies)
     }
 
     @Test
