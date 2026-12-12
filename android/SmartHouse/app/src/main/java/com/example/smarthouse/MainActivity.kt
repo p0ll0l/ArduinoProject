@@ -19,6 +19,8 @@ import android.widget.*
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
+    private enum class TelemetryStage { CACHED, IMPORTING, WAITING_FOR_SAMPLE, LIVE }
+
     private lateinit var ui: ScreenKit
     private lateinit var account: Session
     private var profile: LocalProfile? = null
@@ -40,6 +42,7 @@ class MainActivity : Activity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var connectionStatus = "Arduino не подключён"
+    private var telemetryStage = TelemetryStage.CACHED
     private var updateConnection: ((String) -> Unit)? = null
     private val relayStates = mutableMapOf<Int, RelayState>()
     private var relayBusy = false
@@ -223,6 +226,8 @@ class MainActivity : Activity() {
         stopSource()
         val turn = generation
         val address = arduinoAddress
+        telemetryStage = if (address == null) TelemetryStage.CACHED else TelemetryStage.IMPORTING
+        if (address != null) last = null
         val activeHistory = db
         val roomId = prefs.getLong("selectedRoom", DEFAULT_ROOM.id)
         val activeSource = address?.let { "arduino:$it" }
@@ -279,6 +284,7 @@ class MainActivity : Activity() {
     }
 
     private fun loadLatest() {
+        if (!canShowSavedReading()) return
         val turn = generation
         val room = selectedRoom
         val activeHistory = db
@@ -288,6 +294,7 @@ class MainActivity : Activity() {
                 if (
                     latest != null &&
                         isCurrent(turn) &&
+                        canShowSavedReading() &&
                         selectedRoom == room &&
                         latest.time >= (last?.time ?: Long.MIN_VALUE)
                 ) {
@@ -297,6 +304,9 @@ class MainActivity : Activity() {
             }
         }
     }
+
+    private fun canShowSavedReading() =
+        telemetryStage == TelemetryStage.CACHED || telemetryStage == TelemetryStage.LIVE
 
     private fun selectRoom(room: Room) {
         selectedRoom = room
@@ -454,6 +464,11 @@ class MainActivity : Activity() {
             setConnectionMessage("Сопряги модуль Arduino в настройках Bluetooth.")
             return
         }
+        if (telemetryStage != TelemetryStage.IMPORTING) {
+            telemetryStage = TelemetryStage.IMPORTING
+            last = null
+            drawStation()
+        }
         setConnectionMessage("Подключаемся к Arduino…")
         arduinoLink =
             ArduinoLink(
@@ -463,10 +478,23 @@ class MainActivity : Activity() {
                     checkNotNull(profile).databaseName,
                     onConnected = {
                         if (isCurrent(turn))
-                            setConnectionMessage("Bluetooth подключён. Ждём пакет Arduino…")
+                            setConnectionMessage("Bluetooth подключён. Ждём историю с microSD…")
+                    },
+                    onArchiveStarted = {
+                        if (isCurrent(turn)) setConnectionMessage("Загружаем историю с microSD…")
+                    },
+                    onArchiveFinished = { newRecords ->
+                        if (isCurrent(turn)) {
+                            telemetryStage = TelemetryStage.WAITING_FOR_SAMPLE
+                            setConnectionMessage(
+                                "История microSD загружена. Новых записей: $newRecords. Ждём текущий замер…"
+                            )
+                            if (tab == 1) fetch()
+                        }
                     },
                     onReading = { reading ->
                         if (isCurrent(turn)) {
+                            telemetryStage = TelemetryStage.LIVE
                             setConnectionMessage(
                                 if (reading.roomId == UNASSIGNED_ROOM.id)
                                     "Принимаем данные Arduino. Пакет в разделе «Без комнаты»."
@@ -1002,14 +1030,16 @@ class MainActivity : Activity() {
             sensors.gap(10)
             sensors.put(coTile, 0, -2, 1f)
             body.put(sensors)
-            val emptyReadings =
-                label(
-                    if (selectedRoom.id == UNASSIGNED_ROOM.id)
-                        "Здесь появятся пакеты без точного времени или назначения."
-                    else "В этой комнате пока нет показаний.",
-                    13f,
-                    muted,
-                )
+            fun emptyReadingText(): String =
+                when (telemetryStage) {
+                    TelemetryStage.IMPORTING -> "Текущие показания появятся после загрузки истории с microSD."
+                    TelemetryStage.WAITING_FOR_SAMPLE -> "Ждём следующий замер Arduino."
+                    else ->
+                        if (selectedRoom.id == UNASSIGNED_ROOM.id)
+                            "Здесь появятся пакеты без точного времени или назначения."
+                        else "В этой комнате пока нет показаний."
+                }
+            val emptyReadings = label(emptyReadingText(), 13f, muted)
             body.gap(8)
             body.put(emptyReadings)
             body.gap(18)
@@ -1022,7 +1052,10 @@ class MainActivity : Activity() {
             tile.gap(8)
             val status = label(connectionStatus, 13f, muted)
             tile.put(status)
-            updateConnection = { status.text = it }
+            updateConnection = {
+                status.text = it
+                emptyReadings.text = emptyReadingText()
+            }
             tile.setOnClickListener {
                 authorized {
                     tab = 2

@@ -31,7 +31,7 @@ internal class ArduinoRecordConflict :
 internal object ArduinoProtocol {
     const val READY = "READY\n"
     private const val MAX_LINE = 128
-    private val headers = listOf("DATA:", "RELAY").map { it.toByteArray(Charsets.US_ASCII) }
+    private val headers = listOf("DATA:", "RELAY", "SD ").map { it.toByteArray(Charsets.US_ASCII) }
     private val frame =
         Regex(
             """DATA:([0-9]{1,10}-[0-9]{1,10}|legacy-[0-9]{1,10});(T:(-?[0-9]+\.[0-9]|NA);H:(-?[0-9]+\.[0-9]|NA);L:([0-9]{1,4});CO:([0-9]{1,4});DT:(NO_RTC|[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}))"""
@@ -75,6 +75,7 @@ internal object ArduinoProtocol {
         send: (String) -> Unit,
         onSaved: (RoomReading) -> Unit,
         onRelay: (RelayReply) -> Unit = {},
+        archive: ArduinoArchiveSync? = null,
     ) {
         val line = ByteArray(MAX_LINE)
         var size = 0
@@ -89,6 +90,9 @@ internal object ArduinoProtocol {
                 val candidate = header
                 if (candidate != null && byte == candidate[headerBytes]) {
                     if (++headerBytes == candidate.size) {
+                        if (size > 0 && line[0] == 'D'.code.toByte()) {
+                            archive?.malformedData()
+                        }
                         // A frame prefix cannot appear in a valid payload.
                         candidate.copyInto(line)
                         size = candidate.size
@@ -107,9 +111,22 @@ internal object ArduinoProtocol {
                         RelayReply.parse(frame)?.let(onRelay)
                         continue
                     }
-                    val packet = parse(frame, clock(), zone) ?: continue
+                    if (frame.startsWith("SD ")) {
+                        archive?.signal(frame)
+                        continue
+                    }
+                    if (archive?.acceptsData == false) continue
+                    val packet = parse(frame, clock(), zone)
+                    if (packet == null) {
+                        archive?.malformedData()
+                        continue
+                    }
                     val stored = save(packet)
                     if (stored == ArduinoSave.CONFLICT) throw ArduinoRecordConflict()
+                    if (archive?.isLive == false) {
+                        archive.stored(stored)
+                        continue
+                    }
                     try {
                         send("ACK:" + packet.id + "\n")
                     } finally {
@@ -120,6 +137,7 @@ internal object ArduinoProtocol {
                 } else if (size < line.size) {
                     line[size++] = byte
                 } else {
+                    if (line[0] == 'D'.code.toByte()) archive?.malformedData()
                     size = 0
                 }
             }

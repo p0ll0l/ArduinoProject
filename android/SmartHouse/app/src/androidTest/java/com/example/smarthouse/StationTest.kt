@@ -204,6 +204,40 @@ class StationTest {
     }
 
     @Test
+    fun importsMicroSdBeforeShowingALiveSampleAndKeepsRoomHistory() {
+        val bedroom = history.addRoom("Спальня")
+        val moveTime = Instant.parse("2026-12-11T20:00:05Z").toEpochMilli()
+        history.assignRoom(source, DEFAULT_ROOM.id, moveTime - HOUR)
+        history.assignRoom(source, bedroom.id, moveTime)
+        val archived = "DATA:12-1;T:22.0;H:45.0;L:212;CO:317;DT:2026-12-11 20:00:00"
+        val live = "DATA:12-2;T:23.0;H:47.0;L:230;CO:332;DT:2026-12-11 20:00:10"
+        val readings = mutableListOf<RoomReading>()
+        val commands = mutableListOf<String>()
+        val archive = ArduinoArchiveSync(
+            now = { 0L },
+            onBegin = {},
+            onEnd = {
+                assertEquals(1, it)
+                assertEquals(212, history.latest(DEFAULT_ROOM.id)?.light)
+                assertTrue(readings.isEmpty())
+                commands += ArduinoProtocol.READY
+            },
+        )
+        ArduinoProtocol.receive(
+            "SD BEGIN\n$archived\nSD END\n$archived\n$live\n".byteInputStream(),
+            ZoneOffset.UTC, { moveTime + 10_000 },
+            save = { history.saveArduino(source, it) },
+            send = commands::add,
+            onSaved = readings::add,
+            archive = archive,
+        )
+        assertEquals(listOf("READY\n", "ACK:12-1\n", "ACK:12-2\n"), commands)
+        assertEquals(bedroom.id, readings.single().roomId)
+        assertEquals(332, history.latest(bedroom.id)?.coRaw)
+        assertEquals(1L, history.summary(DEFAULT_ROOM.id, Metric.CO, Period.DAY_VIEW, moveTime + 10_000).count)
+    }
+
+    @Test
     fun emptyHistoryHasNoGeneratedSamples() {
         assertEquals(listOf(DEFAULT_ROOM), history.rooms())
         assertNull(history.latest(DEFAULT_ROOM.id))
