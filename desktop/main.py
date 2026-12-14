@@ -1,16 +1,20 @@
+import argparse
 import tkinter as tk
 from tkinter import ttk, messagebox
 import json
+from pathlib import Path
 import random
+import sqlite3
 from datetime import datetime, timedelta
 import threading
 import time
 
 from rules_engine import find_conflicts, rule_matches, rules_conflict
+from telemetry import latest_summary
 
 
 class SmartHomeController:
-    def __init__(self, root):
+    def __init__(self, root, telemetry_db=None):
         self.root = root
         self.root.title("🏠 Контроллер умного дома")
         self.root.geometry("1200x750")
@@ -28,6 +32,8 @@ class SmartHomeController:
         self.initialize_sensors()  # инициализация датчиков
 
         self.create_widgets()  # создание интерфейса
+        if telemetry_db is not None:
+            self.create_telemetry_tab(telemetry_db)
 
         self.load_rules()  # загрузка правил
 
@@ -314,10 +320,25 @@ class SmartHomeController:
             self.light_op_menu.config(state=state)
             self.light_entry.config(state=state)
 
+    def create_telemetry_tab(self, database):
+        frame = ttk.Frame(self.notebook, padding=20)
+        self.notebook.add(frame, text="Показания Arduino")
+        status = ttk.Label(frame, justify="left")
+        status.pack(anchor="nw")
+
+        def refresh():
+            try:
+                status.config(text=latest_summary(database))
+            except sqlite3.Error:
+                status.config(text=f"База измерений пока недоступна.\n{database}")
+            self.root.after(2000, refresh)
+
+        refresh()
+
     def create_sensors_tab(self):
         """Создание вкладки с датчиками"""
         # текущие показания
-        values_frame = ttk.LabelFrame(self.sensors_frame, text="Текущие показания", padding=20)
+        values_frame = ttk.LabelFrame(self.sensors_frame, text="Показания симулятора", padding=20)
         values_frame.pack(fill='x', padx=10, pady=10)
 
         # датчики
@@ -940,8 +961,11 @@ class SmartHomeController:
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Контроллер умного дома")
+    parser.add_argument("--telemetry-db", type=Path, help="База SQLite приёмника Arduino")
+    args = parser.parse_args()
     root = tk.Tk()
-    app = SmartHomeController(root)
+    app = SmartHomeController(root, args.telemetry_db)
     root.mainloop()
 
 
