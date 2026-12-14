@@ -12,6 +12,9 @@ constexpr uint8_t dhtPin = 5;
 constexpr uint8_t lightPin = A1;
 constexpr uint8_t mq7Pin = A0;
 constexpr uint8_t sdChipSelect = 10;
+constexpr uint8_t rtcAddress = 0x68;
+constexpr uint8_t rtcStatusOffset = 0x0F;
+constexpr uint8_t rtcOscillatorStop = 0x80;
 constexpr uint32_t sampleInterval = 10000;
 constexpr uint32_t ackTimeout = 1600;
 constexpr uint32_t readyTimeout = 3500;
@@ -23,10 +26,8 @@ const char readyCommand[] PROGMEM = "READY";
 
 SoftwareSerial bluetooth(2, 3);
 DHT dht(dhtPin, DHT11);
-RTC_DS3231 rtc;
 Outbox outbox(sdChipSelect);
 Relays relays;
-bool rtcOk = false;
 
 enum class Flight : uint8_t { none, live, queued };
 Flight flight = Flight::none;
@@ -98,17 +99,44 @@ struct Sample {
   bool timeValid;
 };
 
+uint8_t fromBcd(uint8_t value) {
+  const uint8_t tens = value >> 4;
+  const uint8_t units = value & 0x0F;
+  return tens < 10 && units < 10 ? tens * 10 + units : 0xFF;
+}
+
+bool readRtcTime(DateTime& time) {
+  Wire.clearWireTimeoutFlag();
+  Wire.beginTransmission(rtcAddress);
+  Wire.write(static_cast<uint8_t>(0));
+  if (Wire.endTransmission(false) != 0) return false;
+  constexpr uint8_t registerCount = rtcStatusOffset + 1;
+  if (Wire.requestFrom(rtcAddress, registerCount) != registerCount ||
+      Wire.getWireTimeoutFlag()) return false;
+
+  uint8_t registers[registerCount];
+  for (uint8_t& value : registers) value = static_cast<uint8_t>(Wire.read());
+  if (registers[rtcStatusOffset] & rtcOscillatorStop) return false;
+
+  const uint8_t rawHour = registers[2];
+  uint8_t hour = fromBcd(rawHour & 0x3F);
+  if (rawHour & 0x40) {
+    hour = fromBcd(rawHour & 0x1F);
+    if (hour < 1 || hour > 12) return false;
+    hour = hour % 12 + ((rawHour & 0x20) ? 12 : 0);
+  }
+  const uint8_t year = fromBcd(registers[6]);
+  if (year > 99 || (registers[5] & 0x80)) return false;
+  time = DateTime(2000U + year, fromBcd(registers[5] & 0x1F),
+                  fromBcd(registers[4] & 0x3F), hour,
+                  fromBcd(registers[1] & 0x7F), fromBcd(registers[0] & 0x7F));
+  return time.isValid();
+}
+
 Sample readSample() {
   Sample sample{dht.readTemperature(), dht.readHumidity(),
                 analogRead(lightPin), analogRead(mq7Pin), DateTime(), false};
-  if (rtcOk) {
-    Wire.beginTransmission(0x68);  // DS3231 must still be present.
-    if (Wire.endTransmission() == 0) {
-      sample.time = rtc.now();
-      sample.timeValid = sample.time.isValid() && !Wire.getWireTimeoutFlag();
-    }
-    Wire.clearWireTimeoutFlag();
-  }
+  sample.timeValid = readRtcTime(sample.time);
   const int humidity = sample.humidity >= 0 && sample.humidity <= 100
       ? static_cast<int>(sample.humidity * 10 + 0.5f) : -1;
   const int minute = sample.timeValid ? sample.time.hour() * 60 + sample.time.minute() : -1;
@@ -276,13 +304,8 @@ void setup() {
   pinMode(dhtPin, INPUT);
   Wire.begin();
   Wire.setWireTimeout(25000, true);
-  rtcOk = rtc.begin();
-  if (!rtcOk) {
-    Serial.println(F("RTC FAIL"));
-  } else if (rtc.lostPower()) {
-    rtcOk = false;
-    Serial.println(F("RTC UNSET"));
-  }
+  DateTime startupTime;
+  if (!readRtcTime(startupTime)) Serial.println(F("RTC UNAVAILABLE"));
   outbox.mount(millis());
   lastSample = millis();
 }
