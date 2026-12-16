@@ -1,4 +1,5 @@
 import argparse
+import os
 import tkinter as tk
 from tkinter import ttk, messagebox
 import json
@@ -10,11 +11,13 @@ import threading
 import time
 
 from rules_engine import find_conflicts, rule_matches, rules_conflict
+from readings_source import open_source
 from telemetry import latest_summary
+from ui_arduino import HistoryTab, ReadingsTab
 
 
 class SmartHomeController:
-    def __init__(self, root, telemetry_db=None):
+    def __init__(self, root, telemetry_db=None, readings=None):
         self.root = root
         self.root.title("🏠 Контроллер умного дома")
         self.root.geometry("1200x750")
@@ -32,7 +35,9 @@ class SmartHomeController:
         self.initialize_sensors()  # инициализация датчиков
 
         self.create_widgets()  # создание интерфейса
-        if telemetry_db is not None:
+        if readings is not None:
+            self.create_arduino_tabs(readings)
+        elif telemetry_db is not None:
             self.create_telemetry_tab(telemetry_db)
 
         self.load_rules()  # загрузка правил
@@ -319,6 +324,18 @@ class SmartHomeController:
         elif condition_type == 'light':
             self.light_op_menu.config(state=state)
             self.light_entry.config(state=state)
+
+    def create_arduino_tabs(self, info):
+        """Вкладки с данными Arduino: показания и история. Источник выбран автоматически."""
+        self.readings_frame = ttk.Frame(self.notebook)
+        self.notebook.insert(0, self.readings_frame, text="📟 Показания")
+        self.readings_tab = ReadingsTab(self.root, self.readings_frame, info)
+
+        self.history_frame = ttk.Frame(self.notebook)
+        self.notebook.insert(1, self.history_frame, text="📈 История и журнал")
+        self.history_tab = HistoryTab(self.root, self.history_frame, info.source)
+
+        self.notebook.select(self.readings_frame)
 
     def create_telemetry_tab(self, database):
         frame = ttk.Frame(self.notebook, padding=20)
@@ -963,9 +980,17 @@ class SmartHomeController:
 def main():
     parser = argparse.ArgumentParser(description="Контроллер умного дома")
     parser.add_argument("--telemetry-db", type=Path, help="База SQLite приёмника Arduino")
+    parser.add_argument("--database-url",
+                        help="Строка подключения PostgreSQL (или переменная окружения DATABASE_URL)")
+    parser.add_argument("--demo", action="store_true",
+                        help="Демонстрационные данные: без платы и без базы")
     args = parser.parse_args()
+    # Источник выбирается сам: PostgreSQL, затем SQLite приёмника, затем демо-данные.
+    readings = open_source(sqlite_path=args.telemetry_db,
+                           database_url=args.database_url or os.environ.get("DATABASE_URL"),
+                           demo=args.demo)
     root = tk.Tk()
-    app = SmartHomeController(root, args.telemetry_db)
+    app = SmartHomeController(root, args.telemetry_db, readings)
     root.mainloop()
 
 
