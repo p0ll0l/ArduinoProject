@@ -15,8 +15,9 @@ class ArduinoArchiveSyncTest {
         val archive = ArduinoArchiveSync(
             now = { 0L },
             onBegin = { events += "begin" },
-            onEnd = {
-                events += "end:$it"
+            onEnd = { count, reason ->
+                assertNull(reason)
+                events += "end:$count"
                 events += ArduinoProtocol.READY
             },
         )
@@ -49,55 +50,100 @@ class ArduinoArchiveSyncTest {
     }
 
     @Test
-    fun failedOrDamagedArchiveNeverStartsLiveStreaming() {
+    fun failedOrDamagedArchiveSwitchesToAcknowledgedStreaming() {
         for (wire in listOf(
             "SD ERROR\n$liveFrame\n",
             "SD BEGIN\nSD ERROR\n$liveFrame\n",
             "SD BEGIN\nDATA:broken\nSD END\n$liveFrame\n",
             "SD BEGIN\nDATA:truncatedSD END\n$liveFrame\n",
         )) {
-            val archive = ArduinoArchiveSync({ 0L }, {}, { fail("Unexpected archive completion") })
-            assertThrows(ArduinoArchiveException::class.java) {
-                ArduinoProtocol.receive(
-                    wire.byteInputStream(), ZoneOffset.UTC, { 0L },
-                    save = { throw AssertionError("Unexpected saved frame") },
-                    send = { fail("Unexpected ACK") },
-                    onSaved = { fail("Unexpected live reading") },
-                    archive = archive,
-                )
+            val events = mutableListOf<String>()
+            val archive = ArduinoArchiveSync({ 0L }, {}) { count, reason ->
+                assertEquals(0, count)
+                assertNotNull(reason)
+                events += ArduinoProtocol.READY
             }
-            assertFalse(archive.isLive)
+            ArduinoProtocol.receive(
+                wire.byteInputStream(), ZoneOffset.UTC, { 0L },
+                save = {
+                    events += "save:${it.id}"
+                    ArduinoSave.New(DEFAULT_ROOM.id)
+                },
+                send = events::add,
+                onSaved = { events += "display:${it.reading.temperature}" },
+                archive = archive,
+            )
+            assertTrue(archive.isLive)
+            assertEquals(listOf("READY\n", "save:12-2", "ACK:12-2\n", "display:23.0"), events)
         }
     }
 
     @Test
-    fun waitsForBeginAndResetsArchiveWatchdogWithValidRecords() {
+    fun startsAcknowledgedStreamingWhenTheModuleDoesNotSendBegin() {
         var elapsed = 0L
-        val archive = ArduinoArchiveSync({ elapsed }, {}, {})
+        val reasons = mutableListOf<String?>()
+        val archive = ArduinoArchiveSync({ elapsed }, {}) { _, reason -> reasons += reason }
         archive.signal("SD END")
         assertFalse(archive.isLive)
-        elapsed = 14_999
-        assertNull(archive.timeoutMessage())
+        elapsed = 6_999
+        assertFalse(archive.checkTimeout())
         elapsed++
-        assertNotNull(archive.timeoutMessage())
+        assertTrue(archive.checkTimeout())
+        assertTrue(archive.isLive)
         archive.signal("SD BEGIN")
-        elapsed += 59_999
-        assertNull(archive.timeoutMessage())
-        archive.stored(ArduinoSave.REPEAT)
-        elapsed += 59_999
-        assertNull(archive.timeoutMessage())
+        archive.signal("SD END")
+        assertFalse(archive.checkTimeout())
+        assertEquals(1, reasons.size)
+        assertNotNull(reasons.single())
+    }
+
+    @Test
+    fun resetsArchiveWatchdogWithValidRecordsAndPreservesSavedCountOnTimeout() {
+        var elapsed = 0L
+        val counts = mutableListOf<Int>()
+        val archive = ArduinoArchiveSync({ elapsed }, {}) { count, reason ->
+            assertNotNull(reason)
+            counts += count
+        }
+        archive.signal("SD BEGIN")
+        elapsed += 14_999
+        assertFalse(archive.checkTimeout())
+        archive.stored(ArduinoSave.New(DEFAULT_ROOM.id))
+        elapsed += 14_999
+        assertFalse(archive.checkTimeout())
         elapsed++
-        assertNotNull(archive.timeoutMessage())
+        assertTrue(archive.checkTimeout())
+        assertEquals(listOf(1), counts)
     }
 
     @Test
     fun emptyArchiveStartsLiveWithZeroNewRecords() {
         val counts = mutableListOf<Int>()
-        val archive = ArduinoArchiveSync({ 0L }, {}, counts::add)
+        val archive = ArduinoArchiveSync({ 0L }, {}) { count, reason ->
+            assertNull(reason)
+            counts += count
+        }
         archive.signal("SD BEGIN")
         archive.signal("SD END")
         assertEquals(listOf(0), counts)
         assertTrue(archive.isLive)
-        assertNull(archive.timeoutMessage())
+        assertFalse(archive.checkTimeout())
+    }
+
+    @Test
+    fun deliversRelayRepliesBeforeAnyArchiveMarkers() {
+        val replies = mutableListOf<RelayReply>()
+        val archive = ArduinoArchiveSync({ 0L }, {}, { _, _ -> fail("Unexpected archive completion") })
+        val wire = "$savedFrame\r\nRELAY:42:1:0:A:H:65:60:0\r\n"
+        ArduinoProtocol.receive(
+            wire.byteInputStream(), ZoneOffset.UTC, { 0L },
+            save = { throw AssertionError("Unexpected telemetry before the archive") },
+            send = { fail("Unexpected ACK") },
+            onSaved = { fail("Unexpected live reading") },
+            onRelay = replies::add,
+            archive = archive,
+        )
+        val expected = RelayState(1, false, "A", RelayRule(RelayRuleType.HUMIDITY, 65, 60), "0")
+        assertEquals(listOf(RelayReply.Status(42, expected)), replies)
     }
 }

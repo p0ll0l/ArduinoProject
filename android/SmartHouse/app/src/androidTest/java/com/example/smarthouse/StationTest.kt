@@ -216,8 +216,9 @@ class StationTest {
         val archive = ArduinoArchiveSync(
             now = { 0L },
             onBegin = {},
-            onEnd = {
-                assertEquals(1, it)
+            onEnd = { count, reason ->
+                assertNull(reason)
+                assertEquals(1, count)
                 assertEquals(212, history.latest(DEFAULT_ROOM.id)?.light)
                 assertTrue(readings.isEmpty())
                 commands += ArduinoProtocol.READY

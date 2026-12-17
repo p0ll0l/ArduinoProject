@@ -14,7 +14,6 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 
 /** Receives frames off the UI thread and releases a blocking RFCOMM read when stopped. */
 internal class ArduinoLink(
@@ -24,7 +23,7 @@ internal class ArduinoLink(
     private val databaseName: String,
     private val onConnected: () -> Unit,
     private val onArchiveStarted: () -> Unit,
-    private val onArchiveFinished: (Int) -> Unit,
+    private val onArchiveFinished: (Int, String?) -> Unit,
     private val onReading: (RoomReading) -> Unit,
     private val onRelayState: (Int, RelayState?) -> Unit,
     private val onRelayChange: (RelayChange) -> Unit,
@@ -98,11 +97,6 @@ internal class ArduinoLink(
 
     @SuppressLint("MissingPermission")
     private fun run() {
-        val archiveTimeout = AtomicReference<String?>()
-        fun reportDisconnect(message: String) {
-            val timeout = archiveTimeout.get()
-            deliver { onDisconnected(timeout ?: message, timeout == null) }
-        }
         try {
             val link = device.createRfcommSocketToServiceRecord(SPP_UUID)
             socket = link
@@ -127,38 +121,17 @@ internal class ArduinoLink(
                     ArduinoArchiveSync(
                         SystemClock::elapsedRealtime,
                         onBegin = { deliver(onArchiveStarted) },
-                        onEnd = { newRecords ->
-                            // READY ends replay on the Nano, so send it after the last saved archive frame.
+                        onEnd = { newRecords, fallbackReason ->
                             send(ArduinoProtocol.READY)
-                            relayClient = relays
-                            deliver { onArchiveFinished(newRecords) }
-                            relayWorker.scheduleWithFixedDelay(
-                                {
-                                    relayIo {
-                                        for (channel in 1..2) {
-                                            val state = relays.read(channel)
-                                            deliverRelay(relays) { onRelayState(channel, state) }
-                                        }
-                                    }
-                                },
-                                0,
-                                4,
-                                TimeUnit.SECONDS,
-                            )
+                            deliver { onArchiveFinished(newRecords, fallbackReason) }
                         },
                     )
                 timer.scheduleWithFixedDelay(
                     {
-                        val timeout = archive.timeoutMessage()
-                        if (timeout != null) {
-                            archiveTimeout.compareAndSet(null, timeout)
+                        try {
+                            if (!archive.checkTimeout() && archive.isLive) send(ArduinoProtocol.READY)
+                        } catch (_: IOException) {
                             closeSocket()
-                        } else if (archive.isLive) {
-                            try {
-                                send(ArduinoProtocol.READY)
-                            } catch (_: IOException) {
-                                closeSocket()
-                            }
                         }
                     },
                     1,
@@ -166,6 +139,22 @@ internal class ArduinoLink(
                     TimeUnit.SECONDS,
                 )
                 deliver(onConnected)
+                // Relay commands have their own replies and do not require READY or SD END.
+                relayClient = relays
+                var relayChannel = 1
+                relayWorker.scheduleWithFixedDelay(
+                    {
+                        relayIo {
+                            val channel = relayChannel
+                            relayChannel = 3 - channel
+                            val state = relays.read(channel)
+                            if (state != null) deliverRelay(relays) { onRelayState(channel, state) }
+                        }
+                    },
+                    1,
+                    2,
+                    TimeUnit.SECONDS,
+                )
                 ArduinoProtocol.receive(
                     link.inputStream,
                     ZoneId.systemDefault(),
@@ -180,9 +169,7 @@ internal class ArduinoLink(
                     archive = archive,
                 )
             }
-            reportDisconnect("Связь прервана. Повтор через 3 с.")
-        } catch (e: ArduinoArchiveException) {
-            deliver { onDisconnected(e.message ?: "Не удалось загрузить историю microSD.", false) }
+            deliver { onDisconnected("Связь прервана. Повтор через 3 с.", true) }
         } catch (_: ArduinoRecordConflict) {
             deliver { onDisconnected("Arduino повторно использовал ID с другими данными.", false) }
         } catch (_: SQLiteException) {
@@ -190,7 +177,7 @@ internal class ArduinoLink(
         } catch (_: SecurityException) {
             deliver { onDisconnected("Разреши доступ к устройствам поблизости.", false) }
         } catch (_: IOException) {
-            reportDisconnect("Нет связи с Arduino. Повтор через 3 с.")
+            deliver { onDisconnected("Нет связи с Arduino. Повтор через 3 с.", true) }
         } catch (e: RejectedExecutionException) {
             if (!closed) throw e
         } finally {

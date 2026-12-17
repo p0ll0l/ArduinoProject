@@ -1,26 +1,22 @@
 package com.example.smarthouse
 
-import java.io.IOException
-
-internal class ArduinoArchiveException(message: String) : IOException(message)
-
-/** The Nano starts its read-only microSD replay before the client sends READY. */
+/** Prefer the marked SD replay. Use READY/ACK when the module doesn't start or finish it. */
 internal class ArduinoArchiveSync(
     private val now: () -> Long,
     private val onBegin: () -> Unit,
-    private val onEnd: (newRecords: Int) -> Unit,
+    private val onEnd: (newRecords: Int, fallbackReason: String?) -> Unit,
 ) {
     private enum class Phase { WAITING, IMPORTING, LIVE }
 
     private data class Progress(val phase: Phase, val lastActivity: Long)
 
-    @Volatile private var progress = Progress(Phase.WAITING, now())
+    private var progress = Progress(Phase.WAITING, now())
     private var newRecords = 0
 
-    val acceptsData get() = progress.phase != Phase.WAITING
-    val isLive get() = progress.phase == Phase.LIVE
+    @get:Synchronized val acceptsData get() = progress.phase != Phase.WAITING
+    @get:Synchronized val isLive get() = progress.phase == Phase.LIVE
 
-    fun signal(line: String) {
+    @Synchronized fun signal(line: String) {
         if (isLive) return
         when (line) {
             "SD BEGIN" -> {
@@ -29,34 +25,40 @@ internal class ArduinoArchiveSync(
             }
             "SD END" -> {
                 if (progress.phase != Phase.IMPORTING) return
-                onEnd(newRecords)
-                progress = Progress(Phase.LIVE, now())
+                finish()
             }
-            "SD ERROR" -> throw ArduinoArchiveException("Arduino не смог прочитать microSD.")
+            "SD ERROR" -> finish("Arduino сообщил об ошибке чтения microSD.")
         }
     }
 
-    fun stored(result: ArduinoSave) {
+    @Synchronized fun stored(result: ArduinoSave) {
         if (progress.phase != Phase.IMPORTING) return
         if (result is ArduinoSave.New) newRecords++
         progress = Progress(Phase.IMPORTING, now())
     }
 
-    fun malformedData() {
+    @Synchronized fun malformedData() {
         if (progress.phase == Phase.IMPORTING) {
-            throw ArduinoArchiveException("Повреждён пакет при загрузке истории с microSD.")
+            finish("Получен повреждённый пакет microSD.")
         }
     }
 
-    fun timeoutMessage(): String? {
+    @Synchronized fun checkTimeout(): Boolean {
         val state = progress
         val elapsed = now() - state.lastActivity
-        return when {
-            state.phase == Phase.WAITING && elapsed >= 15_000 ->
-                "Arduino не начал выгрузку microSD. Проверь карту и уведомления JDY-31."
-            state.phase == Phase.IMPORTING && elapsed >= 60_000 ->
-                "Выгрузка microSD прервалась. Переподключись к Arduino."
-            else -> null
+        val reason = when {
+            state.phase == Phase.WAITING && elapsed >= 7_000 ->
+                "Arduino не начал автоматическую выгрузку microSD."
+            state.phase == Phase.IMPORTING && elapsed >= 15_000 ->
+                "Автоматическая выгрузка microSD прервалась."
+            else -> return false
         }
+        finish(reason)
+        return true
+    }
+
+    private fun finish(fallbackReason: String? = null) {
+        onEnd(newRecords, fallbackReason)
+        progress = Progress(Phase.LIVE, now())
     }
 }

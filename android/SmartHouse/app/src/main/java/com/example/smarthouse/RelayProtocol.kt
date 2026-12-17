@@ -96,13 +96,22 @@ internal class RelayClient(
 
     fun read(channel: Int): RelayState? = (exchange(channel, "G") as? RelayReply.Status)?.state
 
-    fun change(channel: Int, command: String): RelayChange =
-        when (val reply = exchange(channel, command)) {
-            is RelayReply.Status -> RelayChange.Confirmed(reply.state)
+    fun change(channel: Int, command: String): RelayChange {
+        val writesRule = command.startsWith("S:")
+        fun matchesRule(state: RelayState) = state.mode == "A" && state.rule.command() == command
+        return when (val reply = exchange(channel, command)) {
+            is RelayReply.Status ->
+                if (!writesRule || matchesRule(reply.state)) RelayChange.Confirmed(reply.state)
+                else RelayChange.Uncertain(reply.state)
             is RelayReply.Error -> RelayChange.Rejected(reply.code)
-            // A write may have reached the board even though its response was lost.
-            null -> RelayChange.Uncertain(read(channel))
+            null -> {
+                // Re-read the board without sending a second write (which could restart a timer).
+                val current = read(channel)
+                if (writesRule && current != null && matchesRule(current)) RelayChange.Confirmed(current)
+                else RelayChange.Uncertain(current)
+            }
         }
+    }
 
     private fun exchange(channel: Int, command: String): RelayReply? {
         val request = Pending(nextId.updateAndGet { if (it == 65535) 1 else it + 1 }, channel)

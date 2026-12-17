@@ -23,7 +23,7 @@ class RelayClientTest {
     }
 
     @Test
-    fun readsBackAfterTimeoutWithoutRepeatingTheWrite() {
+    fun confirmsSavedRuleViaReadbackWithoutRepeatingTheWrite() {
         val commands = mutableListOf<String>()
         lateinit var client: RelayClient
         client = RelayClient({ command ->
@@ -38,10 +38,25 @@ class RelayClientTest {
 
         val result = client.change(1, RelayRule(RelayRuleType.HUMIDITY, 60, 50).command())
         assertEquals(
-            RelayChange.Uncertain(RelayState(1, true, "A", RelayRule(RelayRuleType.HUMIDITY, 60, 50), "0")),
+            RelayChange.Confirmed(RelayState(1, true, "A", RelayRule(RelayRuleType.HUMIDITY, 60, 50), "0")),
             result,
         )
         assertEquals(listOf("1:S:H:60:50\n", "1:G\n"), commands.map { it.split(':', limit = 3)[2] })
+    }
+
+    @Test
+    fun doesNotConfirmADifferentRuleEvenWhenRequestIdMatches() {
+        lateinit var client: RelayClient
+        client = RelayClient({ command ->
+            val id = command.split(':')[1]
+            assertTrue(command.endsWith(":2:S:S:2300:630\n"))
+            client.accept(checkNotNull(RelayReply.parse("RELAY:$id:2:0:A:X:0:0:0")))
+        })
+
+        assertEquals(
+            RelayChange.Uncertain(RelayState(2, false, "A", RelayRule(RelayRuleType.NONE, 0, 0), "0")),
+            client.change(2, RelayRule(RelayRuleType.SCHEDULE, 2300, 630).command()),
+        )
     }
 
     @Test

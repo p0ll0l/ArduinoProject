@@ -116,6 +116,7 @@ internal object ArduinoProtocol {
                         continue
                     }
                     if (archive?.acceptsData == false) continue
+                    val replaying = archive?.isLive == false
                     val packet = parse(frame, clock(), zone)
                     if (packet == null) {
                         archive?.malformedData()
@@ -123,8 +124,8 @@ internal object ArduinoProtocol {
                     }
                     val stored = save(packet)
                     if (stored == ArduinoSave.CONFLICT) throw ArduinoRecordConflict()
-                    if (archive?.isLive == false) {
-                        archive.stored(stored)
+                    if (replaying) {
+                        archive?.stored(stored)
                         continue
                     }
                     try {

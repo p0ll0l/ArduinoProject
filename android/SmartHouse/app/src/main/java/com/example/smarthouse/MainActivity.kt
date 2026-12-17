@@ -470,6 +470,7 @@ class MainActivity : Activity() {
             drawStation()
         }
         setConnectionMessage("Подключаемся к Arduino…")
+        var archiveWarning: String? = null
         arduinoLink =
             ArduinoLink(
                     applicationContext,
@@ -483,11 +484,14 @@ class MainActivity : Activity() {
                     onArchiveStarted = {
                         if (isCurrent(turn)) setConnectionMessage("Загружаем историю с microSD…")
                     },
-                    onArchiveFinished = { newRecords ->
+                    onArchiveFinished = { newRecords, fallbackReason ->
                         if (isCurrent(turn)) {
                             telemetryStage = TelemetryStage.WAITING_FOR_SAMPLE
+                            archiveWarning = fallbackReason
                             setConnectionMessage(
-                                "История microSD загружена. Новых записей: $newRecords. Ждём текущий замер…"
+                                if (fallbackReason == null)
+                                    "История microSD загружена. Новых записей: $newRecords. Ждём текущий замер…"
+                                else "$fallbackReason Запросили очередь по Bluetooth."
                             )
                             if (tab == 1) fetch()
                         }
@@ -495,11 +499,11 @@ class MainActivity : Activity() {
                     onReading = { reading ->
                         if (isCurrent(turn)) {
                             telemetryStage = TelemetryStage.LIVE
-                            setConnectionMessage(
+                            val status =
                                 if (reading.roomId == UNASSIGNED_ROOM.id)
                                     "Принимаем данные Arduino. Пакет в разделе «Без комнаты»."
                                 else "Принимаем данные Arduino"
-                            )
+                            setConnectionMessage(archiveWarning?.let { "$status. $it" } ?: status)
                             receive(reading)
                         }
                     },
@@ -514,9 +518,12 @@ class MainActivity : Activity() {
                         if (isCurrent(turn)) {
                             relayBusy = false
                             relayFeedback = when (result) {
-                                is RelayChange.Confirmed -> "Arduino подтвердил команду."
+                                is RelayChange.Confirmed ->
+                                    if (result.state.activeLevel == "?")
+                                        "Arduino подтвердил команду. Уровень срабатывания этого реле не настроен."
+                                    else "Arduino подтвердил команду."
                                 is RelayChange.Uncertain ->
-                                    if (result.current != null) "Ответ на команду потерян. Состояние перечитано."
+                                    if (result.current != null) "Состояние перечитано. Проверь, применилось ли изменение."
                                     else "Исход команды неизвестен. Ждём обновления от Arduino."
                                 is RelayChange.Rejected -> when (result.code) {
                                     "LEVEL" -> "На Arduino не настроен активный уровень реле."
