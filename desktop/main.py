@@ -21,7 +21,7 @@ from ui_settings import Setup, Popup
 class SmartHomeController:
     def __init__(self, root, telemetry_db=None, readings=None):
         self.root = root
-        self.preview = getattr(root, "figma", False)
+        self.modern = getattr(root, "figma", False)
         self.root.title("🏠 Контроллер умного дома")
         self.root.geometry("1200x750")
 
@@ -72,8 +72,8 @@ class SmartHomeController:
             return "ночь"
 
     def caption(self, text):
-        """В предпросмотре используем текст без зависящих от ОС значков."""
-        if getattr(self, "preview", False) and text and not text[0].isalnum() and " " in text:
+        """В новом оформлении используем текст без зависящих от ОС значков."""
+        if getattr(self, "modern", False) and text and not text[0].isalnum() and " " in text:
             return text.split(" ", 1)[1]
         return text
 
@@ -107,8 +107,8 @@ class SmartHomeController:
         """Создание вкладки с правилами"""
         # главный горизонтальный контейнер
         parent = self.rules_frame
-        if self.preview:
-            from figma_preview import scroll_area
+        if self.modern:
+            from dashboard import scroll_area
             parent = scroll_area(parent)
         main_paned = ttk.PanedWindow(parent, orient='horizontal')
         main_paned.pack(fill='both', expand=True)
@@ -151,7 +151,7 @@ class SmartHomeController:
         self.timer_entry.pack(side='left', padx=5)
         ttk.Label(timer_frame, text="мин").pack(side='left')
         self.restart = tk.BooleanVar(value=False)
-        self.restart_box = ttk.Checkbutton(timer_frame, text="Продлевать таймер" if self.preview else "Продлевать при каждом срабатывании",
+        self.restart_box = ttk.Checkbutton(timer_frame, text="Продлевать таймер" if self.modern else "Продлевать при каждом срабатывании",
                                            variable=self.restart, state="disabled")
         self.restart_box.pack(side="left", padx=6)
 
@@ -290,7 +290,7 @@ class SmartHomeController:
             device_frame = ttk.Frame(self.devices_status_frame)
             device_frame.pack(fill='x', pady=5)
 
-            icon = "•" if self.preview else device_icons[device]
+            icon = "•" if self.modern else device_icons[device]
             icon_label = ttk.Label(device_frame, text=icon, font=('Arial', 20))
             icon_label.pack(side='left', padx=10)
 
@@ -354,10 +354,10 @@ class SmartHomeController:
             info.problems.append("Не удалось прочитать профиль, проверьте настройки")
         self.profile = profile or profiles.Settings()
         self.popup = Popup(self.root)
-        preview = getattr(self.root, "figma", False)
+        modern = getattr(self.root, "figma", False)
         tab_class = ReadingsTab
-        if preview:
-            from figma_preview import Dashboard, finish, scroll_area
+        if modern:
+            from dashboard import Dashboard, finish, scroll_area
             tab_class = Dashboard
         self.readings_tab = tab_class(
             self.root, self.readings_frame, info, self.profile.thresholds(), self.profile.timeout,
@@ -371,11 +371,11 @@ class SmartHomeController:
 
         self.relays_frame = ttk.Frame(self.notebook)
         self.notebook.insert(2, self.relays_frame, text="🔌 Реле")
-        relay_body = scroll_area(self.relays_frame) if preview else self.relays_frame
+        relay_body = scroll_area(self.relays_frame) if modern else self.relays_frame
         self.relays_tab = RelaysTab(self.root, relay_body, lambda: self.rules,
                                     describe_rule=self.rule_to_string)
 
-        if preview:
+        if modern:
             finish(self)
         self.readings_tab.on_change = self.history_tab.reload
         self.configure_port(self.profile)
@@ -423,8 +423,8 @@ class SmartHomeController:
     def create_sensors_tab(self):
         """Создание вкладки с датчиками"""
         parent = self.sensors_frame
-        if self.preview:
-            from figma_preview import scroll_area
+        if self.modern:
+            from dashboard import scroll_area
             parent = scroll_area(parent)
         values_frame = ttk.LabelFrame(parent, text="Показания симулятора", padding=20)
         values_frame.pack(fill='x', padx=10, pady=10)
@@ -1026,16 +1026,16 @@ def main():
                         help="Строка подключения PostgreSQL (или переменная окружения DATABASE_URL)")
     parser.add_argument("--demo", action="store_true",
                         help="Демонстрационные данные: без платы и без базы")
-    parser.add_argument("--figma", action="store_true", help="Предпросмотр оформления по макету")
+    parser.add_argument("--classic", action="store_true", help="Прежнее оформление интерфейса")
     args = parser.parse_args()
     # Источник выбирается сам: PostgreSQL, затем SQLite приёмника, затем демо-данные.
     readings = open_source(sqlite_path=args.telemetry_db,
                            database_url=args.database_url or os.environ.get("DATABASE_URL"),
                            demo=args.demo)
     root = tk.Tk()
-    root.figma = args.figma
-    if args.figma:
-        from figma_preview import install
+    root.figma = not args.classic
+    if root.figma:
+        from dashboard import install
         install(root)
     app = SmartHomeController(root, args.telemetry_db, readings)
     root.mainloop()

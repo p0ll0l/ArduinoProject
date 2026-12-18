@@ -96,6 +96,10 @@ class ThresholdMonitor:
                 alerts.append(alert)
         return alerts
 
+    def state(self, metric: str) -> str | None:
+        """Текущая тревога с учётом запаса для возврата в норму."""
+        return self._state.get(metric)
+
     def _step(self, metric: str, threshold: Threshold, value: float, at) -> Alert | None:
         label, unit = _label(metric)
         state = self._state[metric]

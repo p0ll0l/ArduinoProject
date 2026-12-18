@@ -161,10 +161,12 @@ class ReadingsTab:
             reading = self.source.latest()
             last_received = self.source.last_received_at()
         except Exception as error:   # база занята, пропала, нет таблицы
+            self.read_error = True
             self._add_alerts(self.link.check(time.time()))
             self.link_var.set(f"Ошибка чтения данных: {error}")
             self.link_label.configure(foreground=COLORS["lost"])
         else:
+            self.read_error = False
             self._show(reading, last_received)
         self._after_id = self.root.after(self.REFRESH_MS, self._tick)
 

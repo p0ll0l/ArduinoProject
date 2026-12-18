@@ -1,9 +1,11 @@
-"""Необязательная тема на основе docs/design/pc-figma-plugin."""
+"""Главный экран и тема на основе docs/design/pc-figma-plugin."""
 import tkinter as tk
 from tkinter import font, ttk
 
 import presenters as pr
 from ui_arduino import ReadingsTab
+from alert_demo import demo_alerts
+from notifications import HIGH, LOW
 
 BG, WHITE, LINE = "#F4F6F8", "#FFFFFF", "#D9DEE5"
 INK, MUTED = "#1F2937", "#4B5563"
@@ -120,37 +122,118 @@ class Dashboard(ReadingsTab):
         self.relay_panel.grid(row=0, column=0, sticky="nsew", padx=7)
         box = card(lower)
         box.grid(row=0, column=1, sticky="nsew", padx=7)
-        label(box, "Уведомления", 17, INK, True).pack(anchor="w", pady=(0, 14))
-        self.alerts = tk.Listbox(box, height=6, bg=WHITE, fg=MUTED, activestyle="none",
+        row = tk.Frame(box, bg=WHITE)
+        row.pack(fill="x", pady=(0, 9))
+        label(row, "Уведомления", 17, INK, True).pack(side="left")
+        self.clear_button = ttk.Button(row, text="Очистить", command=self.clear_alerts)
+        self.clear_button.pack(side="right")
+        self.demo_job = None
+        if self.info.kind == "demo":
+            self.demo_button = ttk.Button(row, text="Показать пример", command=self.toggle_demo)
+            self.demo_button.pack(side="right", padx=8)
+        tk.Frame(box, height=1, bg=LINE).pack(fill="x")
+        self.status = label(box, size=13, bold=True, wraplength=480, justify="left")
+        self.status.pack(anchor="w", pady=5)
+        self.events = tk.Frame(box, bg=WHITE)
+        self.alerts = tk.Listbox(self.events, height=6, bg=WHITE, fg=MUTED, activestyle="none",
                                  font=(self.root.ui_font, -14))
-        bar = ttk.Scrollbar(box, command=self.alerts.yview)
+        bar = ttk.Scrollbar(self.events, command=self.alerts.yview)
         bar.pack(side="right", fill="y")
         self.alerts.configure(yscrollcommand=bar.set)
         self.alerts.pack(fill="both", expand=True, side="left")
+        self.empty = tk.Frame(box, bg=WHITE)
+        self.icon = tk.Canvas(self.empty, width=42, height=42, bg=WHITE, highlightthickness=0)
+        self.icon.pack()
+        self.headline = label(self.empty, size=17, color=INK, bold=True)
+        self.headline.pack(pady=(5, 2))
+        self.hint = label(self.empty, size=13, wraplength=450)
+        self.hint.pack()
+        self.reading = self.received = None
 
     def _show(self, reading, last_received):
+        self.reading, self.received = reading, last_received
         super()._show(reading, last_received)
-        if self.alerts.size() == 0:
-            self.alerts.insert("end", "Пока нет событий для этого устройства")
-            self.placeholder = True
-        if not reading:
-            return
         for key, title in (("temperature", "Температура"), ("humidity", "Влажность")):
-            v = getattr(reading, key)
-            limit = self.limits.get(key)
-            if v is None or limit is None:
+            if reading is None or getattr(reading, key) is None or key not in self.limits:
                 self.notes[title].configure(fg=MUTED)
                 continue
-            low = limit.low is not None and v < limit.low
-            high = limit.high is not None and v > limit.high
-            self.card_vars[title][1].set("Ниже порога" if low else "Выше порога" if high else "В пределах порога")
-            self.notes[title].configure(fg="#B45309" if low or high else "#15803D")
+            state = self.thresholds.state(key)
+            text = {LOW: "Ниже порога", HIGH: "Выше порога"}.get(state, "В пределах порога")
+            limit = self.limits[key]
+            value = getattr(reading, key)
+            if (state == LOW and value >= limit.low) or (state == HIGH and value <= limit.high):
+                text = "Ожидаем устойчивой нормы"
+            self.card_vars[title][1].set(text)
+            self.notes[title].configure(fg="#B45309" if state else "#15803D")
+
+    def _warning(self):
+        if self.read_error:
+            return "Не удалось получить показания"
+        if self.link.lost:
+            return "Нет связи с устройством"
+        if self.reading is None or self.received is None:
+            return "Ожидаем первый замер"
+        if any(self.thresholds.state(key) for key in self.limits):
+            return "Есть активные предупреждения"
+        if any(getattr(self.reading, key) is None for key in self.limits):
+            return "Получены не все показания"
+        return ""
+
+    def _render_alerts(self):
+        warning = self._warning()
+        populated = self.alerts.size() > 0
+        self.clear_button.configure(state="normal" if populated else "disabled")
+        self.status.configure(text=warning if populated else "", fg="#92400E")
+        if populated:
+            self.empty.pack_forget()
+            self.events.pack(fill="both", expand=True)
+            return
+        self.events.pack_forget()
+        self.empty.pack(expand=True)
+        self.icon.delete("all")
+        self.icon.create_oval(1, 1, 41, 41, outline="", fill="#FEF3C7" if warning else "#DCFCE7")
+        if warning:
+            self.icon.create_text(21, 21, text="!", fill="#92400E", font=(self.root.ui_font, -22, "bold"))
+        else:
+            self.icon.create_line(11, 21, 18, 28, 31, 14, width=3, fill="#15803D")
+        self.headline.configure(text=warning or "Всё в порядке")
+        self.hint.configure(text="В истории пока нет событий." if warning else
+                            "Показания в пределах нормы. Новых предупреждений нет.")
 
     def _add_alerts(self, alerts):
-        if alerts and getattr(self, "placeholder", False):
-            self.alerts.delete(0, "end")
-            self.placeholder = False
         super()._add_alerts(alerts)
+        self._render_alerts()
+
+    def clear_alerts(self):
+        self.stop_demo()
+        self.alerts.delete(0, "end")
+        self._render_alerts()
+
+    def stop_demo(self):
+        if self.demo_job is not None:
+            self.root.after_cancel(self.demo_job)
+            self.demo_job = None
+            self.demo_button.configure(text="Показать пример")
+
+    def toggle_demo(self):
+        if self.info.kind != "demo":
+            return
+        if self.demo_job is not None:
+            self.stop_demo()
+            return
+        sequence = demo_alerts()
+        self.demo_button.configure(text="Остановить")
+
+        def advance():
+            event = next(sequence, None)
+            if event is None:
+                self.demo_job = None
+                self.demo_button.configure(text="Показать пример")
+                return
+            self._add_alerts([event])
+            self.demo_job = self.root.after(3500, advance)
+
+        advance()
 
     def bind_relays(self, app):
         box = self.relay_panel
