@@ -19,6 +19,7 @@ class SmartHomeController:
         self.rules = []
         self.sensors = {}
         self.log = []
+        self.rule_states = {}
         self.simulation_active = False
         self.active_timers = []  # список активных таймеров
         self.active_actions = {}  # словарь активных действий: device -> действие
@@ -684,24 +685,30 @@ class SmartHomeController:
             self.add_log_entry(f"Удалено правило: {self.rule_to_string(removed_rule)}")
 
     def check_rules(self):
-        """Проверка всех правил"""
+        """Проверка правил с защитой от повторного выполнения"""
         actions = []
 
         for rule in self.rules:
-            conditions_met = rule_matches(rule, self.sensors, self.time_of_day)
+            rule_id = id(rule)
 
-            if conditions_met:
+            conditions_met = rule_matches(
+                rule, self.sensors, self.time_of_day
+            )
+
+            # Выполняем действие только при переходе False -> True
+            if conditions_met and not self.rule_states.get(rule_id, False):
                 action = f"{rule['action']} {rule['device']}"
                 actions.append(action)
 
-                # обновляем активные действия
                 self.active_actions[rule['device']] = rule['action']
 
-                self.add_log_entry(f"🟢 Выполнено: {action}")
+                self.add_log_entry(f"Выполнено: {action}")
 
-                # если есть таймер, запускаем его
                 if 'timer' in rule and rule['timer'] > 0:
                     self.start_timer(rule)
+
+            # Запоминаем текущее состояние условия
+            self.rule_states[rule_id] = conditions_met
 
         return actions
 
