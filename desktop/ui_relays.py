@@ -34,6 +34,7 @@ class RelaysTab:
 
     def __init__(self, root, parent, rules_getter, service=None, describe_rule=_plain_rule):
         self.root = root
+        self.compact = getattr(root, "figma", False)
         self.rules_getter = rules_getter
         self.describe_rule = describe_rule
         self.service = service or RelayService()
@@ -59,7 +60,7 @@ class RelaysTab:
 
     def _build_connection(self, parent):
         box = ttk.LabelFrame(parent, text="Подключение к плате", padding=10)
-        box.grid(row=0, column=0, sticky="ew", padx=16, pady=(12, 4))
+        box.grid(row=0, column=0, sticky="ew", padx=16, pady=(3, 2) if self.compact else (12, 4))
         row = ttk.Frame(box)
         row.pack(fill="x")
         self.mode_var = tk.StringVar(value="demo")
@@ -76,14 +77,24 @@ class RelaysTab:
         self.disconnect_btn = ttk.Button(row, text="Отключить", command=self._disconnect)
         self.disconnect_btn.pack(side="left")
         self.status_var = tk.StringVar(value="Не подключено")
-        ttk.Label(box, textvariable=self.status_var, font=FONT_BOLD).pack(anchor="w", pady=(6, 0))
-        ttk.Label(box, wraplength=1100, justify="left", foreground=LEVEL_COLORS["none"],
-                  text="Реальная плата: перед подключением закройте приёмник телеметрии и другие "
-                       "программы, использующие Bluetooth-порт (порт принимает одно подключение). "
-                       "Пока приложение держит порт, запись показаний в базу не идёт.").pack(anchor="w")
-        self.fault_btn = ttk.Button(box, text="Демо-сбой: плата не ответит на следующую команду",
-                                    command=self._demo_fault)
-        self.fault_btn.pack(anchor="w", pady=(6, 0))
+        if not self.compact:
+            ttk.Label(box, textvariable=self.status_var, font=FONT_BOLD).pack(anchor="w", pady=(6, 0))
+            ttk.Label(box, wraplength=1100, justify="left", foreground=LEVEL_COLORS["none"],
+                      text="Реальная плата: перед подключением закройте приёмник телеметрии и другие "
+                           "программы, использующие Bluetooth-порт (порт принимает одно подключение). "
+                           "Пока приложение держит порт, запись показаний в базу не идёт.").pack(anchor="w")
+            self.fault_btn = ttk.Button(box, text="Демо-сбой: плата не ответит на следующую команду",
+                                        command=self._demo_fault)
+            self.fault_btn.pack(anchor="w", pady=(6, 0))
+            return
+        details = ttk.Frame(box)
+        details.pack(fill="x", pady=(3, 0))
+        ttk.Label(details, textvariable=self.status_var, font=FONT_BOLD).pack(side="left")
+        self.fault_btn = ttk.Button(details, text="Демо-сбой: пропустить ответ", command=self._demo_fault)
+        self.fault_btn.pack(side="right")
+        ttk.Label(details, wraplength=560, justify="left", foreground=LEVEL_COLORS["none"],
+                  text="Перед подключением закройте приёмник и освободите порт. "
+                       "Пока порт занят, запись показаний приостановлена.").pack(side="left", padx=12)
 
     def _build_channels(self, parent):
         frame = ttk.Frame(parent)
@@ -91,7 +102,7 @@ class RelaysTab:
         for column, channel in enumerate((1, 2)):
             frame.columnconfigure(column, weight=1, uniform="channels")
             box = ttk.LabelFrame(frame, text=f"Канал {channel}", padding=10)
-            box.grid(row=0, column=column, sticky="nsew", padx=6, pady=4)
+            box.grid(row=0, column=column, sticky="nsew", padx=6, pady=2)
             device = tk.StringVar(value=DEFAULT_CHANNEL_DEVICES[channel])
             top = ttk.Frame(box)
             top.pack(fill="x")
@@ -100,11 +111,15 @@ class RelaysTab:
             device_box.pack(side="left", padx=6)
             device_box.bind("<<ComboboxSelected>>", lambda _e: self._refresh_plan())
             pill, detail = tk.StringVar(value="—"), tk.StringVar(value="Подключитесь к плате и нажмите «Перечитать состояние».")
-            pill_label = ttk.Label(box, textvariable=pill, font=FONT_STATE, foreground=LEVEL_COLORS["none"])
-            pill_label.pack(anchor="w", pady=(6, 0))
+            pill_label = ttk.Label(top if self.compact else box, textvariable=pill,
+                                   font=FONT_BOLD if self.compact else FONT_STATE, foreground=LEVEL_COLORS["none"])
+            if self.compact:
+                pill_label.pack(side="right", padx=5)
+            else:
+                pill_label.pack(anchor="w", pady=(6, 0))
             ttk.Label(box, textvariable=detail, wraplength=480, justify="left").pack(anchor="w")
             controls = ttk.Frame(box)
-            controls.pack(anchor="w", pady=(8, 0))
+            controls.pack(anchor="w", pady=(3, 0))
             minutes = tk.StringVar(value="30")
             buttons = [
                 ttk.Button(controls, text="Включить на", command=lambda c=channel: self._manual(c)),
@@ -126,7 +141,7 @@ class RelaysTab:
         frame.columnconfigure(1, weight=1)
 
         editor = ttk.LabelFrame(frame, text="Правило для платы (работает без компьютера)", padding=10)
-        editor.grid(row=0, column=0, sticky="nsew", padx=6, pady=4)
+        editor.grid(row=0, column=0, sticky="nsew", padx=6, pady=2)
         self.rule_channel = tk.StringVar(value="1")
         self.rule_kind = tk.StringVar(value=KINDS["H"][0])
         self.on_label, self.off_label = tk.StringVar(), tk.StringVar()
@@ -141,30 +156,35 @@ class RelaysTab:
         kind_box.pack(side="left", padx=6)
         kind_box.bind("<<ComboboxSelected>>", lambda _e: self._kind_changed())
         fields = ttk.Frame(editor)
-        fields.pack(anchor="w", pady=6)
-        ttk.Label(fields, textvariable=self.on_label).grid(row=0, column=0, sticky="w")
+        fields.pack(anchor="w", pady=3)
+        ttk.Label(fields, textvariable=self.on_label).grid(row=0, column=0, sticky="w", padx=(0, 12))
         ttk.Entry(fields, textvariable=self.on_value, width=10).grid(row=1, column=0, padx=(0, 12))
         ttk.Label(fields, textvariable=self.off_label).grid(row=0, column=1, sticky="w")
         ttk.Entry(fields, textvariable=self.off_value, width=10).grid(row=1, column=1)
-        self.rule_hint = tk.StringVar(value="Правило хранится в плате. Подтверждение приходит от платы.")
+        self.rule_hint = tk.StringVar(value="Запись правила подтверждает плата.")
         self.rule_hint_label = ttk.Label(editor, textvariable=self.rule_hint, wraplength=420, justify="left")
         self.rule_hint_label.pack(anchor="w")
         buttons = ttk.Frame(editor)
-        buttons.pack(anchor="w", pady=(6, 0))
+        buttons.pack(anchor="w", pady=(3, 0))
         self.write_btn = ttk.Button(buttons, text="Записать в плату", command=self._write_rule)
         self.write_btn.pack(side="left")
         self.clear_btn = ttk.Button(buttons, text="Стереть правило", command=self._clear_rule)
         self.clear_btn.pack(side="left", padx=6)
         self._kind_changed()
 
-        plan = ttk.LabelFrame(frame, text="Правила со вкладки «Правила»: где они будут работать", padding=10)
-        plan.grid(row=0, column=1, sticky="nsew", padx=6, pady=4)
-        self.plan_table = ttk.Treeview(plan, columns=("rule", "where", "note"), show="headings", height=4)
+        plan = ttk.LabelFrame(frame, text="Где выполняются правила", padding=10)
+        plan.grid(row=0, column=1, sticky="nsew", padx=6, pady=2)
+        table_frame = ttk.Frame(plan)
+        table_frame.pack(fill="x")
+        self.plan_table = ttk.Treeview(table_frame, columns=("rule", "where", "note"), show="headings", height=4)
         for key, title, width in (("rule", "Правило", 220), ("where", "Где работает", 110),
                                   ("note", "Пояснение", 300)):
             self.plan_table.heading(key, text=title)
             self.plan_table.column(key, width=width, anchor="w")
-        self.plan_table.pack(fill="x")
+        scroll = ttk.Scrollbar(table_frame, orient="vertical", command=self.plan_table.yview)
+        scroll.pack(side="right", fill="y")
+        self.plan_table.configure(yscrollcommand=scroll.set)
+        self.plan_table.pack(side="left", fill="x", expand=True)
         row = ttk.Frame(plan)
         row.pack(anchor="w", pady=(6, 0))
         ttk.Button(row, text="Обновить", command=self._refresh_plan).pack(side="left")
@@ -173,8 +193,8 @@ class RelaysTab:
 
     def _build_log(self, parent):
         box = ttk.LabelFrame(parent, text="Журнал команд", padding=8)
-        box.grid(row=3, column=0, sticky="nsew", padx=16, pady=(4, 12))
-        self.log = tk.Listbox(box, height=6, activestyle="none")
+        box.grid(row=3, column=0, sticky="nsew", padx=16, pady=(2, 4))
+        self.log = tk.Listbox(box, height=2 if self.compact else 6, activestyle="none")
         scroll = ttk.Scrollbar(box, orient="vertical", command=self.log.yview)
         self.log.configure(yscrollcommand=scroll.set)
         self.log.pack(side="left", fill="both", expand=True)
@@ -355,7 +375,7 @@ class RelaysTab:
             self.rule_hint_label.configure(foreground=LEVEL_COLORS["error"])
             self._log(f"Правило не записано: {error}", "error")
             return
-        self.rule_hint.set("Правило хранится в плате. Подтверждение приходит от платы.")
+        self.rule_hint.set("Запись правила подтверждает плата.")
         self.rule_hint_label.configure(foreground=LEVEL_COLORS["info"])
         self._run(f"Канал {channel}: записать правило ({pr.rule_text(plan.kind, plan.on, plan.off)})",
                   lambda c: c.write_rule(plan), channel)

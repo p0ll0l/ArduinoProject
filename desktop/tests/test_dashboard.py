@@ -1,6 +1,7 @@
 """Проверки панели уведомлений. Для графических тестов нужен дисплей Tk."""
 import sys
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -39,6 +40,30 @@ class DashboardTests(unittest.TestCase):
         from dashboard import Dashboard, install
         install(self.root)
         self.tab = Dashboard(self.root, tk.Frame(self.root), open_source(demo=True))
+
+    def test_compact_tabs_and_simulation_icons(self):
+        import main
+        for name in ("main", "ui_relays", "ui_settings"):
+            self.addCleanup(sys.modules.pop, name, None)
+        self.root.figma = True
+        self.root.after_cancel(self.tab._after_id)
+        with patch.object(main.profiles, "load", return_value=Settings()), \
+                patch.object(main.SmartHomeController, "load_rules"), \
+                patch("ui_relays.list_ports", return_value=[]):
+            app = main.SmartHomeController(self.root, readings=open_source(demo=True))
+        self.addCleanup(app.relays_tab.service.shutdown)
+        for size in ("900x500", "1280x720"):
+            self.root.geometry(size)
+            for page in (app.rules_frame, app.relays_frame, app.sensors_frame):
+                app.notebook.select(page)
+                self.root.update()
+                canvas = page.winfo_children()[0]
+                if size == "1280x720":
+                    self.assertEqual(canvas.yview(), (0.0, 1.0))
+                    self.assertEqual(canvas.xview(), (0.0, 1.0))
+        for key in ("play", "pause"):
+            app.sim_button.invoke()
+            self.assertIn(str(self.root.icons[key]), str(app.sim_button.cget("image")))
 
     def test_clear_does_not_reset_active_alarm(self):
         tab = self.tab

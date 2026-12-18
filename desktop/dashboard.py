@@ -1,5 +1,6 @@
 """Главный экран и тема на основе docs/design/pc-figma-plugin."""
 import tkinter as tk
+from pathlib import Path
 from tkinter import font, ttk
 
 import presenters as pr
@@ -16,6 +17,9 @@ def install(root):
     family = next((name for name in ("Inter", "Segoe UI", "Noto Sans", "DejaVu Sans")
                    if name in font.families(root)), "Arial")
     root.ui_font = family
+    icons = Path(__file__).with_name("icons")
+    root.icons = {name: tk.PhotoImage(master=root, file=str(icons / f"{name}.png"))
+                  for name in ("snow", "heat", "light", "fan", "alarm", "play", "pause")}
     base = (family, -14)
     root.configure(bg=BG)
     root.option_add("*Font", base)
@@ -47,6 +51,10 @@ def install(root):
     style.map("Treeview", background=[("selected", TINT)], foreground=[("selected", BLUE)])
     style.configure("TCombobox", padding=5, arrowsize=14)
     style.map("TCombobox", fieldbackground=[("readonly", WHITE)])
+    for kind in ("TButton", "Primary.TButton", "TCombobox", "TMenubutton", "TSpinbox"):
+        style.configure("Compact." + kind, padding=(5, 2), font=(family, -13), width=0)
+    style.configure("Compact.Treeview", rowheight=23, font=(family, -13))
+    style.configure("Compact.Treeview.Heading", padding=3, font=(family, -13, "bold"))
     header = tk.Frame(root, bg=WHITE, padx=22, pady=12)
     header.pack(fill="x")
     mark = tk.Canvas(header, width=34, height=34, bg=WHITE, highlightthickness=0)
@@ -268,22 +276,44 @@ def scroll_area(parent):
     parent.columnconfigure(0, weight=1)
     parent.rowconfigure(0, weight=1)
     canvas.grid(row=0, column=0, sticky="nsew")
-    vertical.grid(row=0, column=1, sticky="ns")
     body = ttk.Frame(canvas)
     window = canvas.create_window((0, 0), window=body, anchor="nw")
 
     def fit(_event):
-        width = max(canvas.winfo_width(), body.winfo_reqwidth())
-        canvas.itemconfigure(window, width=width)
-        if width > canvas.winfo_width():
+        # Решаем по размеру всей вкладки, чтобы полосы не удерживали друг друга.
+        width, height = parent.winfo_width(), parent.winfo_height()
+        need_x = body.winfo_reqwidth() > width
+        if need_x:
+            height -= horizontal.winfo_reqheight()
+        if body.winfo_reqheight() > height:
+            vertical.grid(row=0, column=1, sticky="ns")
+            width -= vertical.winfo_reqwidth()
+        else:
+            vertical.grid_remove()
+        if body.winfo_reqwidth() > width:
             horizontal.grid(row=1, column=0, sticky="ew")
+            if not need_x:
+                height -= horizontal.winfo_reqheight()
         else:
             horizontal.grid_remove()
+        canvas.itemconfigure(window, width=max(width, body.winfo_reqwidth()),
+                             height=max(height, body.winfo_reqheight()))
         canvas.configure(scrollregion=canvas.bbox("all"))
 
     body.bind("<Configure>", fit)
+    parent.bind("<Configure>", fit)
     canvas.bind("<Configure>", fit)
     return body
+
+
+def compact_controls(parent):
+    """Меньше отступы только внутри редакторов. Остальные вкладки сохраняют тему."""
+    for child in parent.winfo_children():
+        if isinstance(child, (ttk.Button, ttk.Combobox, ttk.Menubutton, ttk.Spinbox, ttk.Treeview)):
+            child.configure(style="Compact." + (child.cget("style") or child.winfo_class()))
+        elif isinstance(child, ttk.LabelFrame):
+            child.configure(padding=(8, 3))
+        compact_controls(child)
 
 
 def finish(app):
@@ -295,9 +325,15 @@ def finish(app):
     app.history_tab.canvas.configure(height=228)
     app.relays_tab.connect_btn.configure(style="Primary.TButton")
     app.relays_tab.write_btn.configure(style="Primary.TButton")
-    app.relays_tab.port_box.configure(width=22)
+    app.relays_tab.port_box.configure(width=21)
+    app.relays_tab.plan_table.configure(height=3)
+    app.relays_tab.plan_table.column("note", width=220)
+    app.relays_tab.plan_table.column("rule", width=180)
+    app.relays_tab.log.configure(font=(app.root.ui_font, -13))
     for data in app.relays_tab.channels.values():
         data["buttons"][-1].configure(text="Перечитать")
+    for editor in (app.rules_frame, app.relays_frame, app.sensors_frame):
+        compact_controls(editor)
     for child in app.readings_tab.device_row.winfo_children():
         if isinstance(child, ttk.Button):
             child.configure(style="Primary.TButton")

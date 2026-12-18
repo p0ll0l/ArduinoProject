@@ -110,39 +110,43 @@ class SmartHomeController:
         if self.modern:
             from dashboard import scroll_area
             parent = scroll_area(parent)
-        main_paned = ttk.PanedWindow(parent, orient='horizontal')
-        main_paned.pack(fill='both', expand=True)
-
-        # левая панель - добавление правил
-        left_frame = ttk.Frame(main_paned)
-        main_paned.add(left_frame, weight=1)
-
-        # правая панель - активные действия
-        right_frame = ttk.Frame(main_paned)
-        main_paned.add(right_frame, weight=1)
+        if self.modern:
+            parent.columnconfigure(0, weight=3)
+            parent.columnconfigure(1, weight=2)
+            parent.rowconfigure(0, weight=1)
+            left_frame, right_frame = ttk.Frame(parent), ttk.Frame(parent)
+            left_frame.grid(row=0, column=0, sticky="nsew")
+            right_frame.grid(row=0, column=1, sticky="nsew")
+        else:
+            main_paned = ttk.PanedWindow(parent, orient='horizontal')
+            main_paned.pack(fill='both', expand=True)
+            left_frame, right_frame = ttk.Frame(main_paned), ttk.Frame(main_paned)
+            main_paned.add(left_frame, weight=1)
+            main_paned.add(right_frame, weight=1)
 
         # левая часть: добавление правил
+        gap = 2 if self.modern else 5
         add_frame = ttk.LabelFrame(left_frame, text="Добавить новое правило", padding=10)
-        add_frame.pack(fill='x', padx=5, pady=5)
+        add_frame.pack(fill='x', padx=5, pady=gap)
 
         # устройство
-        ttk.Label(add_frame, text="Устройство:").grid(row=0, column=0, sticky='w', pady=5)
+        ttk.Label(add_frame, text="Устройство:").grid(row=0, column=0, sticky='w', pady=gap)
         self.device_var = tk.StringVar(value="кондиционер")
         device_combo = ttk.Combobox(add_frame, textvariable=self.device_var,
                                     values=["кондиционер", "обогреватель", "освещение", "вентилятор", "сигнализация"])
-        device_combo.grid(row=0, column=1, sticky='ew', pady=5, padx=5)
+        device_combo.grid(row=0, column=1, sticky='ew', pady=gap, padx=5)
 
         # действие
-        ttk.Label(add_frame, text="Действие:").grid(row=1, column=0, sticky='w', pady=5)
+        ttk.Label(add_frame, text="Действие:").grid(row=1, column=0, sticky='w', pady=gap)
         self.action_var = tk.StringVar(value="включить")
         action_combo = ttk.Combobox(add_frame, textvariable=self.action_var,
                                     values=["включить", "выключить"])
-        action_combo.grid(row=1, column=1, sticky='ew', pady=5, padx=5)
+        action_combo.grid(row=1, column=1, sticky='ew', pady=gap, padx=5)
 
         # таймер
-        ttk.Label(add_frame, text="Таймер (минут):").grid(row=2, column=0, sticky='w', pady=5)
+        ttk.Label(add_frame, text="Таймер (минут):").grid(row=2, column=0, sticky='w', pady=gap)
         timer_frame = ttk.Frame(add_frame)
-        timer_frame.grid(row=2, column=1, sticky='ew', pady=5)
+        timer_frame.grid(row=2, column=1, sticky='ew', pady=gap)
         self.timer_enabled = tk.BooleanVar(value=False)
         ttk.Checkbutton(timer_frame, text="Использовать", variable=self.timer_enabled,
                         command=self.toggle_timer).pack(side='left')
@@ -156,10 +160,10 @@ class SmartHomeController:
         self.restart_box.pack(side="left", padx=6)
 
         # условия с чекбоксами
-        ttk.Label(add_frame, text="Условия (отметьте нужные):").grid(row=3, column=0, columnspan=2, sticky='w', pady=10)
+        ttk.Label(add_frame, text="Условия (отметьте нужные):").grid(row=3, column=0, columnspan=2, sticky='w', pady=gap * 2)
 
         conditions_frame = ttk.Frame(add_frame)
-        conditions_frame.grid(row=4, column=0, columnspan=2, sticky='ew', pady=5)
+        conditions_frame.grid(row=4, column=0, columnspan=2, sticky='ew', pady=gap)
 
         # температура
         self.use_temp = tk.BooleanVar(value=False)
@@ -232,15 +236,15 @@ class SmartHomeController:
 
         # кнопка добавления
         ttk.Button(add_frame, text=self.caption("✅ Добавить правило"), command=self.add_rule).grid(row=5, column=0, columnspan=2,
-                                                                                     pady=10)
+                                                                                     pady=gap * 2)
 
         # список правил
         list_frame = ttk.LabelFrame(left_frame, text="Текущие правила", padding=10)
-        list_frame.pack(fill='both', expand=True, padx=5, pady=5)
+        list_frame.pack(fill='both', expand=True, padx=5, pady=gap)
 
         # treeview для правил
         columns = ("ID", "Устройство", "Условия", "Действие", "Таймер")
-        self.rules_tree = ttk.Treeview(list_frame, columns=columns, show='headings', height=8)
+        self.rules_tree = ttk.Treeview(list_frame, columns=columns, show='headings', height=2 if self.modern else 8)
 
         for col in columns:
             self.rules_tree.heading(col, text=col)
@@ -254,7 +258,7 @@ class SmartHomeController:
 
         # кнопки управления правилами
         btn_frame = ttk.Frame(left_frame)
-        btn_frame.pack(fill='x', padx=5, pady=5)
+        btn_frame.pack(fill='x', padx=5, pady=gap)
 
         ttk.Button(btn_frame, text=self.caption("🗑️ Удалить"), command=self.delete_selected_rule).pack(side='left', padx=2)
         ttk.Button(btn_frame, text=self.caption("🔄 Обновить"), command=self.update_rules_list).pack(side='left', padx=2)
@@ -286,12 +290,14 @@ class SmartHomeController:
             "сигнализация": "🚨"
         }
 
-        for device in devices:
+        for device, image in zip(devices, ("snow", "heat", "light", "fan", "alarm")):
             device_frame = ttk.Frame(self.devices_status_frame)
             device_frame.pack(fill='x', pady=5)
 
-            icon = "•" if self.modern else device_icons[device]
-            icon_label = ttk.Label(device_frame, text=icon, font=('Arial', 20))
+            if self.modern:
+                icon_label = ttk.Label(device_frame, image=self.root.icons[image])
+            else:
+                icon_label = ttk.Label(device_frame, text=device_icons[device], font=('Arial', 20))
             icon_label.pack(side='left', padx=10)
 
             name_label = ttk.Label(device_frame, text=device.capitalize(), font=('Arial', 12, 'bold'))
@@ -426,31 +432,34 @@ class SmartHomeController:
         if self.modern:
             from dashboard import scroll_area
             parent = scroll_area(parent)
-        values_frame = ttk.LabelFrame(parent, text="Показания симулятора", padding=20)
-        values_frame.pack(fill='x', padx=10, pady=10)
+        gap = 2 if self.modern else 5
+        values_frame = ttk.LabelFrame(parent, text="Показания симулятора", padding=gap * 4)
+        values_frame.pack(fill='x', padx=10, pady=gap * 2)
 
         # датчики
         self.temp_label = ttk.Label(values_frame, text=self.caption("🌡️ Температура: -- °C"), font=('Arial', 14))
-        self.temp_label.pack(anchor='w', pady=5)
+        self.temp_label.pack(anchor='w', pady=gap)
 
         self.hum_label = ttk.Label(values_frame, text=self.caption("💧 Влажность: -- %"), font=('Arial', 14))
-        self.hum_label.pack(anchor='w', pady=5)
+        self.hum_label.pack(anchor='w', pady=gap)
 
         self.light_label = ttk.Label(values_frame, text=self.caption("💡 Освещённость: --"), font=('Arial', 14))
-        self.light_label.pack(anchor='w', pady=5)
+        self.light_label.pack(anchor='w', pady=gap)
 
         self.motion_label = ttk.Label(values_frame, text=self.caption("🏃 Движение: --"), font=('Arial', 14))
-        self.motion_label.pack(anchor='w', pady=5)
+        self.motion_label.pack(anchor='w', pady=gap)
 
         self.time_label = ttk.Label(values_frame, text=self.caption("🕐 Время суток: --"), font=('Arial', 14))
-        self.time_label.pack(anchor='w', pady=5)
+        self.time_label.pack(anchor='w', pady=gap)
 
         # управление симуляцией
         control_frame = ttk.LabelFrame(parent, text="Управление симуляцией", padding=10)
-        control_frame.pack(fill='x', padx=10, pady=10)
+        control_frame.pack(fill='x', padx=10, pady=gap * 2)
 
         self.sim_button = ttk.Button(control_frame, text=self.caption("⏸️ Остановить симуляцию"),
                                      command=self.toggle_simulation)
+        if self.modern:
+            self.sim_button.configure(image=self.root.icons["pause"], compound="left")
         self.sim_button.pack(side='left', padx=5)
 
         ttk.Button(control_frame, text=self.caption("🔄 Обновить показания"),
@@ -461,10 +470,10 @@ class SmartHomeController:
 
         # ручное управление ВСЕМИ датчиками
         manual_frame = ttk.LabelFrame(parent, text="Ручная установка значений", padding=10)
-        manual_frame.pack(fill='x', padx=10, pady=10)
+        manual_frame.pack(fill='x', padx=10, pady=gap * 2)
 
         # температура
-        ttk.Label(manual_frame, text="Температура (°C):").grid(row=0, column=0, pady=5, padx=5, sticky='w')
+        ttk.Label(manual_frame, text="Температура (°C):").grid(row=0, column=0, pady=gap, padx=5, sticky='w')
         self.manual_temp = tk.DoubleVar(value=24.0)
         temp_scale = ttk.Scale(manual_frame, from_=15, to=35, variable=self.manual_temp,
                                orient='horizontal', length=200, command=self.on_temp_scale_change)
@@ -473,7 +482,7 @@ class SmartHomeController:
         self.manual_temp_label.grid(row=0, column=2, padx=5)
 
         # влажность
-        ttk.Label(manual_frame, text="Влажность (%):").grid(row=1, column=0, pady=5, padx=5, sticky='w')
+        ttk.Label(manual_frame, text="Влажность (%):").grid(row=1, column=0, pady=gap, padx=5, sticky='w')
         self.manual_hum = tk.DoubleVar(value=50.0)
         hum_scale = ttk.Scale(manual_frame, from_=20, to=90, variable=self.manual_hum,
                               orient='horizontal', length=200, command=self.on_hum_scale_change)
@@ -482,7 +491,7 @@ class SmartHomeController:
         self.manual_hum_label.grid(row=1, column=2, padx=5)
 
         # освещённость
-        ttk.Label(manual_frame, text="Освещённость:").grid(row=2, column=0, pady=5, padx=5, sticky='w')
+        ttk.Label(manual_frame, text="Освещённость:").grid(row=2, column=0, pady=gap, padx=5, sticky='w')
         self.manual_light = tk.IntVar(value=50)
         light_scale = ttk.Scale(manual_frame, from_=0, to=100, variable=self.manual_light,
                                 orient='horizontal', length=200, command=self.on_light_scale_change)
@@ -491,20 +500,20 @@ class SmartHomeController:
         self.manual_light_label.grid(row=2, column=2, padx=5)
 
         # движение
-        ttk.Label(manual_frame, text="Движение:").grid(row=3, column=0, pady=5, padx=5, sticky='w')
+        ttk.Label(manual_frame, text="Движение:").grid(row=3, column=0, pady=gap, padx=5, sticky='w')
         self.manual_motion = tk.BooleanVar(value=False)
         ttk.Checkbutton(manual_frame, text="Есть движение", variable=self.manual_motion).grid(row=3, column=1,
                                                                                               sticky='w', padx=5)
 
         # время суток
-        ttk.Label(manual_frame, text="Время суток:").grid(row=4, column=0, pady=5, padx=5, sticky='w')
+        ttk.Label(manual_frame, text="Время суток:").grid(row=4, column=0, pady=gap, padx=5, sticky='w')
         self.manual_time = tk.StringVar(value=self.time_of_day)
         time_combo = ttk.Combobox(manual_frame, textvariable=self.manual_time,
                                   values=["утро", "день", "вечер", "ночь"], state='readonly')
         time_combo.grid(row=4, column=1, sticky='w', padx=5)
 
         ttk.Button(manual_frame, text="Применить все значения",
-                   command=self.apply_manual_values).grid(row=5, column=0, columnspan=3, pady=10)
+                   command=self.apply_manual_values).grid(row=5, column=0, columnspan=3, pady=gap * 2)
 
         self.update_sensor_display()
 
@@ -919,6 +928,8 @@ class SmartHomeController:
             self.sim_button.config(text=self.caption("⏸️ Остановить симуляцию"))
             self.start_simulation()
             self.add_log_entry("▶️ Симуляция запущена")
+        if self.modern:
+            self.sim_button.configure(image=self.root.icons["pause" if self.simulation_active else "play"])
 
     def update_sensor_display(self):
         """Обновление отображения датчиков"""
