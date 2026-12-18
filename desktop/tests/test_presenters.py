@@ -10,7 +10,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import board_protocol as bp  # noqa: E402
 import presenters as pr  # noqa: E402
+import relay_client as rc  # noqa: E402
 from readings_service import Reading  # noqa: E402
 
 RECEIVED = datetime(2026, 12, 16, 10, 21, 5, tzinfo=timezone.utc)
@@ -176,6 +178,39 @@ class ChartTests(unittest.TestCase):
     def test_single_point_is_kept(self):
         model = pr.build_chart(self.points([30]), self.START, self.END, 900, 300)
         self.assertEqual([len(s) for s in model.temp_segments], [1])
+
+
+class RelayTextTests(unittest.TestCase):
+    def state(self, **kw):
+        base = dict(command_id=1, channel=1, output_on=False, mode="A", rule="H", on=65, off=60, level="0")
+        base.update(kw)
+        return bp.RelayState(**base)
+
+    def test_rule_text(self):
+        self.assertEqual(pr.rule_text("X", 0, 0), "правила нет")
+        self.assertEqual(pr.rule_text("H", 50, 50), "влажность выше 50 %")
+        self.assertIn("выключить при 60 %", pr.rule_text("H", 65, 60))
+        self.assertIn("(АЦП)", pr.rule_text("B", 100, 100))
+        self.assertIn("250 и ниже", pr.rule_text("L", 250, 350))
+        self.assertEqual(pr.rule_text("S", 1800, 2300), "ежедневно с 18:00 до 23:00")
+        self.assertEqual(pr.rule_text("S", 2200, 600), "ежедневно с 22:00 до 06:00")
+
+    def test_status_and_detail(self):
+        self.assertEqual(pr.relay_status(self.state(output_on=True)), ("ВКЛ", "on"))
+        self.assertEqual(pr.relay_status(self.state()), ("ВЫКЛ", "off"))
+        detail = pr.relay_detail(self.state(mode="O"))
+        self.assertIn("принудительно выключено", detail)
+        self.assertIn("влажность", detail)
+
+    def test_error_texts_tell_the_user_what_to_do(self):
+        self.assertIn("Перечитать состояние", pr.relay_error_text(rc.RelayTimeout("x")))
+        self.assertIn("код ARG", pr.relay_error_text(rc.RelayRejected("ARG")))
+        self.assertIn("не то значение", pr.relay_error_text(rc.RelayMismatch("x")))
+        self.assertIn("порт не занят", pr.relay_error_text(rc.RelayLinkError("write failed")))
+        self.assertIn("Недопустимое значение", pr.relay_error_text(bp.ProtocolError("канал 3")))
+        self.assertEqual(pr.relay_error_text(ConnectionError("Нет подключения к плате")),
+                         "Нет подключения к плате")
+        self.assertTrue(pr.relay_error_text(RuntimeError("boom")).startswith("Ошибка"))
 
 
 if __name__ == "__main__":
