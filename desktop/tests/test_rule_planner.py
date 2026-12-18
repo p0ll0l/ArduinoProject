@@ -96,6 +96,15 @@ class PcOnlyRulesTests(unittest.TestCase):
         self.assert_pc(rule(humidity=">65.5"))       # пороги целые
         self.assert_pc(rule(humidity=">=65"))        # без гистерезиса «>=» не точное
 
+    def test_strict_humidity_with_hysteresis_stays_on_pc(self):
+        strict = rule(humidity=">65", hysteresis=5)
+        self.assert_pc(strict)
+        # Непереносимое правило не занимает канал для следующего правила.
+        plans = plan_rules([strict, rule(humidity=">=65", hysteresis=5)], CHANNELS)
+        self.assertIsInstance(plans[0], PcRule)
+        self.assertEqual(command_for(plans[1], 1), b"RC:1:1:S:H:65:60\n")
+        self.assertEqual(plan_rule(rule(humidity=">65"), CHANNELS), BoardRule(1, "H", 65, 65))
+
     def test_bad_hysteresis(self):
         for bad in (-1, 2.5, "5", True):
             with self.subTest(hysteresis=bad):

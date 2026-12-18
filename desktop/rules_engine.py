@@ -53,6 +53,8 @@ class Interval:
         return False
 
     def contains(self, value: float) -> bool:
+        if not math.isfinite(value):
+            return False
         if value < self.low or value > self.high:
             return False
         if value == self.low and not self.low_closed:

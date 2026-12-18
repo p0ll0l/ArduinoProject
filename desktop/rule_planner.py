@@ -139,6 +139,8 @@ def plan_rule(rule: dict, channels: dict[str, int]) -> BoardRule | PcRule:
     if key == "humidity":
         if not above:
             return pc("плата не умеет «влажность ниже порога»")
+        if strict and hysteresis:
+            return pc("с гистерезисом плата включает реле при равенстве порогу, поэтому «>» остаётся на ПК")
         if not strict and hysteresis == 0:
             return pc("для «>=» по влажности задайте гистерезис или используйте «>»")
         plan = BoardRule(channel, "H", value, value - hysteresis)
