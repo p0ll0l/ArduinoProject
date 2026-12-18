@@ -103,6 +103,32 @@ class DemoSourceTests(unittest.TestCase):
         self.assertTrue(any(r.temperature is None for r in source.history(datetime(2026, 12, 15), datetime(2026, 12, 17))))
         self.assertEqual(source.last_received_at(), now.astimezone(timezone.utc))
 
+    def test_demo_has_quiet_periods_and_small_steps(self):
+        start = now = datetime(2026, 12, 16)
+        source = DemoSource(lambda: now, seed=12)
+        now += timedelta(hours=3)
+        rows = source.history(start, now + timedelta(seconds=1))
+        self.assertEqual(len(rows), 1081)
+        unchanged = 0
+        for a, b in zip(rows, rows[1:]):
+            self.assertEqual(b.time - a.time, timedelta(seconds=10))
+            self.assertLessEqual(round(abs(a.temperature - b.temperature), 2), 0.1)
+            self.assertLessEqual(round(abs(a.humidity - b.humidity), 2), 0.1)
+            unchanged += a.as_sensors() == b.as_sensors()
+        self.assertGreater(unchanged, len(rows) // 3)
+        self.assertGreater(len({r.temperature for r in rows}), 1)
+        self.assertGreater(len({r.humidity for r in rows}), 1)
+
+    def test_demo_does_not_depend_on_refresh_frequency(self):
+        start = now = datetime(2026, 12, 16, 23, 55)
+        frequent = DemoSource(lambda: now, seed=7)
+        delayed = DemoSource(lambda: now, seed=7)
+        for _ in range(120):
+            now += timedelta(seconds=10)
+            frequent.latest()
+        end = now + timedelta(seconds=1)
+        self.assertEqual(frequent.history(start, end), delayed.history(start, end))
+
     def test_demo_appends_without_rewriting_history(self):
         now = datetime(2026, 12, 16, 23, 59, 55)
         source = DemoSource(lambda: now)

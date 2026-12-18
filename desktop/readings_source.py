@@ -8,7 +8,7 @@ open_source() сам выбирает доступный: PostgreSQL (если �
 
 from __future__ import annotations
 
-import math
+import random
 import sqlite3
 from collections import deque
 from contextlib import closing
@@ -124,7 +124,7 @@ class DemoSource:
 
     STEP = timedelta(seconds=10)
 
-    def __init__(self, now_func=datetime.now):
+    def __init__(self, now_func=datetime.now, *, seed=None):
         from seed_test_data import generate_rows
         self._now = now_func
         self._start = self._now().replace(microsecond=0)
@@ -136,19 +136,41 @@ class DemoSource:
             result.append(Reading(self.DEVICE, record_id, when, measured is not None, received,
                                   temperature, humidity, light, co))
         self._rows = deque(sorted(result, key=lambda r: r.time), maxlen=DEFAULT_HISTORY_LIMIT)
-        self._base = self._rows[-1]
+        self._rng = random.Random(seed)
+        self._next_change = 0
+
+    def _plan_interval(self, tick):
+        """Выбираем цель на несколько минут вперёд и плавно движемся к ней."""
+        from seed_test_data import daily_profile
+
+        self._previous = self._rows[-1]
+        self._interval_start = tick - 1
+        self._next_change = self._interval_start + self._rng.randint(30, 90)
+        end = self._start + self._next_change * self.STEP
+        temperature, humidity, light = daily_profile(end)
+        self._target = (temperature + self._rng.uniform(-0.2, 0.2),
+                        humidity + self._rng.uniform(-0.7, 0.7),
+                        max(0, min(1023, light + self._rng.randint(-12, 12))),
+                        self._rng.randint(297, 312))
+
+    def _sample(self, tick):
+        if tick > self._next_change:
+            self._plan_interval(tick)
+        fraction = (tick - self._interval_start) / (self._next_change - self._interval_start)
+        prev = self._previous
+        start = (prev.temperature, prev.humidity, prev.light, prev.co)
+        # Одинаковые соседние замеры естественны при точности датчика в одну десятую.
+        t, h, light, co = (a + (b - a) * fraction for a, b in zip(start, self._target))
+        return round(t, 1), round(h, 1), round(light), round(co)
 
     def _advance(self):
         target = (self._now() - self._start) // self.STEP
         # После сна ПК восстанавливаем только ту часть истории, которая поместится в память.
         for tick in range(max(self._tick, target - self._rows.maxlen) + 1, target + 1):
             when = self._start + tick * self.STEP
-            wave = math.sin(tick / 9)
             self._rows.append(Reading(
                 self.DEVICE, f"live-{tick}", when, True, when.astimezone(timezone.utc),
-                round(self._base.temperature + 1.5 * wave, 1),
-                round(self._base.humidity - 4 * wave, 1),
-                max(0, min(1023, self._base.light + round(60 * wave))), 300 + tick % 23))
+                *self._sample(tick)))
             self._tick = tick
 
     def devices(self) -> list[str]:

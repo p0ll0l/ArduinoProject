@@ -137,6 +137,16 @@ class ChartTests(unittest.TestCase):
                                kw.get("t", 20.0 + m / 100), kw.get("h", 50.0 - m / 100), 100, 300))
         return out
 
+    def test_demo_scale_and_archive_spacing(self):
+        points = self.points([0, 10, 11, 12, 13, 14])
+        demo = pr.build_chart(points, self.START, self.END, 900, 300, demo=True)
+        real = pr.build_chart(points, self.START, self.END, 900, 300)
+        self.assertEqual(len(demo.temp_segments), 1)
+        self.assertEqual(len(real.temp_segments), 2)
+        for line in (demo.temp_segments[0], demo.hum_segments[0]):
+            heights = [y for _, y in line]
+            self.assertLess(max(heights) - min(heights), 15)
+
     def test_series_split_at_a_gap(self):
         # шаг 10 минут, потом пауза в 3 часа
         points = self.points(list(range(0, 60, 10)) + list(range(240, 300, 10)))
