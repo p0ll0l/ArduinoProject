@@ -290,8 +290,8 @@ class HistoryTab:
 
     def _fill_table(self, rows):
         self.table.delete(*self.table.get_children())
-        for r in reversed(rows[-self.TABLE_ROWS:]):
-            self.table.insert("", "end", values=(
+        for index, r in enumerate(reversed(rows[-self.TABLE_ROWS:])):
+            self.table.insert("", "end", tags=("odd",) if index % 2 else (), values=(
                 f"{r.time:%d.%m %H:%M:%S}",
                 pr.MISSING if r.temperature is None else pr.format_number(r.temperature),
                 pr.MISSING if r.humidity is None else pr.format_number(r.humidity),

@@ -21,6 +21,7 @@ from ui_settings import Setup, Popup
 class SmartHomeController:
     def __init__(self, root, telemetry_db=None, readings=None):
         self.root = root
+        self.preview = getattr(root, "figma", False)
         self.root.title("🏠 Контроллер умного дома")
         self.root.geometry("1200x750")
 
@@ -70,6 +71,12 @@ class SmartHomeController:
         else:
             return "ночь"
 
+    def caption(self, text):
+        """В предпросмотре используем текст без зависящих от ОС значков."""
+        if getattr(self, "preview", False) and text and not text[0].isalnum() and " " in text:
+            return text.split(" ", 1)[1]
+        return text
+
     def create_widgets(self):
         """Создание интерфейса"""
         # notebook для вкладок
@@ -83,7 +90,7 @@ class SmartHomeController:
 
         # вкладка датчиков
         self.sensors_frame = ttk.Frame(self.notebook)
-        self.notebook.add(self.sensors_frame, text="🌡️ Датчики")
+        self.notebook.add(self.sensors_frame, text=self.caption("🌡️ Датчики"))
         self.create_sensors_tab()
 
         # вкладка лога
@@ -99,7 +106,11 @@ class SmartHomeController:
     def create_rules_tab(self):
         """Создание вкладки с правилами"""
         # главный горизонтальный контейнер
-        main_paned = ttk.PanedWindow(self.rules_frame, orient='horizontal')
+        parent = self.rules_frame
+        if self.preview:
+            from figma_preview import scroll_area
+            parent = scroll_area(parent)
+        main_paned = ttk.PanedWindow(parent, orient='horizontal')
         main_paned.pack(fill='both', expand=True)
 
         # левая панель - добавление правил
@@ -140,7 +151,7 @@ class SmartHomeController:
         self.timer_entry.pack(side='left', padx=5)
         ttk.Label(timer_frame, text="мин").pack(side='left')
         self.restart = tk.BooleanVar(value=False)
-        self.restart_box = ttk.Checkbutton(timer_frame, text="Продлевать при каждом срабатывании",
+        self.restart_box = ttk.Checkbutton(timer_frame, text="Продлевать таймер" if self.preview else "Продлевать при каждом срабатывании",
                                            variable=self.restart, state="disabled")
         self.restart_box.pack(side="left", padx=6)
 
@@ -220,7 +231,7 @@ class SmartHomeController:
         self.motion_combo.grid(row=4, column=1, columnspan=3, sticky='ew', pady=2)
 
         # кнопка добавления
-        ttk.Button(add_frame, text="✅ Добавить правило", command=self.add_rule).grid(row=5, column=0, columnspan=2,
+        ttk.Button(add_frame, text=self.caption("✅ Добавить правило"), command=self.add_rule).grid(row=5, column=0, columnspan=2,
                                                                                      pady=10)
 
         # список правил
@@ -245,12 +256,12 @@ class SmartHomeController:
         btn_frame = ttk.Frame(left_frame)
         btn_frame.pack(fill='x', padx=5, pady=5)
 
-        ttk.Button(btn_frame, text="🗑️ Удалить", command=self.delete_selected_rule).pack(side='left', padx=2)
-        ttk.Button(btn_frame, text="🔄 Обновить", command=self.update_rules_list).pack(side='left', padx=2)
-        ttk.Button(btn_frame, text="🔍 Конфликты", command=self.check_conflicts).pack(side='left', padx=2)
+        ttk.Button(btn_frame, text=self.caption("🗑️ Удалить"), command=self.delete_selected_rule).pack(side='left', padx=2)
+        ttk.Button(btn_frame, text=self.caption("🔄 Обновить"), command=self.update_rules_list).pack(side='left', padx=2)
+        ttk.Button(btn_frame, text=self.caption("🔍 Конфликты"), command=self.check_conflicts).pack(side='left', padx=2)
 
         # правая часть: активные действия
-        active_frame = ttk.LabelFrame(right_frame, text="📊 Активные устройства", padding=10)
+        active_frame = ttk.LabelFrame(right_frame, text=self.caption("📊 Активные устройства"), padding=10)
         active_frame.pack(fill='both', expand=True, padx=5, pady=5)
 
         # заголовок с текущим временем
@@ -279,19 +290,20 @@ class SmartHomeController:
             device_frame = ttk.Frame(self.devices_status_frame)
             device_frame.pack(fill='x', pady=5)
 
-            icon_label = ttk.Label(device_frame, text=device_icons[device], font=('Arial', 20))
+            icon = "•" if self.preview else device_icons[device]
+            icon_label = ttk.Label(device_frame, text=icon, font=('Arial', 20))
             icon_label.pack(side='left', padx=10)
 
             name_label = ttk.Label(device_frame, text=device.capitalize(), font=('Arial', 12, 'bold'))
             name_label.pack(side='left', padx=5)
 
-            status_label = ttk.Label(device_frame, text="⚪ Не активно", font=('Arial', 11))
+            status_label = ttk.Label(device_frame, text=self.caption("⚪ Не активно"), font=('Arial', 11))
             status_label.pack(side='right', padx=10)
 
             self.device_indicators[device] = status_label
 
         # кнопка обновления статуса
-        ttk.Button(active_frame, text="🔄 Обновить статус",
+        ttk.Button(active_frame, text=self.caption("🔄 Обновить статус"),
                    command=self.update_active_actions_display).pack(pady=10)
 
         # обновляем списки
@@ -342,7 +354,12 @@ class SmartHomeController:
             info.problems.append("Не удалось прочитать профиль, проверьте настройки")
         self.profile = profile or profiles.Settings()
         self.popup = Popup(self.root)
-        self.readings_tab = ReadingsTab(
+        preview = getattr(self.root, "figma", False)
+        tab_class = ReadingsTab
+        if preview:
+            from figma_preview import Dashboard, finish, scroll_area
+            tab_class = Dashboard
+        self.readings_tab = tab_class(
             self.root, self.readings_frame, info, self.profile.thresholds(), self.profile.timeout,
             self.profile.device, self.popup.show if profile and profile.popups else None)
         ttk.Button(self.readings_tab.device_row, text="Настройки…",
@@ -354,9 +371,12 @@ class SmartHomeController:
 
         self.relays_frame = ttk.Frame(self.notebook)
         self.notebook.insert(2, self.relays_frame, text="🔌 Реле")
-        self.relays_tab = RelaysTab(self.root, self.relays_frame, lambda: self.rules,
+        relay_body = scroll_area(self.relays_frame) if preview else self.relays_frame
+        self.relays_tab = RelaysTab(self.root, relay_body, lambda: self.rules,
                                     describe_rule=self.rule_to_string)
 
+        if preview:
+            finish(self)
         self.readings_tab.on_change = self.history_tab.reload
         self.configure_port(self.profile)
         self.notebook.select(self.readings_frame)
@@ -402,42 +422,45 @@ class SmartHomeController:
 
     def create_sensors_tab(self):
         """Создание вкладки с датчиками"""
-        # текущие показания
-        values_frame = ttk.LabelFrame(self.sensors_frame, text="Показания симулятора", padding=20)
+        parent = self.sensors_frame
+        if self.preview:
+            from figma_preview import scroll_area
+            parent = scroll_area(parent)
+        values_frame = ttk.LabelFrame(parent, text="Показания симулятора", padding=20)
         values_frame.pack(fill='x', padx=10, pady=10)
 
         # датчики
-        self.temp_label = ttk.Label(values_frame, text="🌡️ Температура: -- °C", font=('Arial', 14))
+        self.temp_label = ttk.Label(values_frame, text=self.caption("🌡️ Температура: -- °C"), font=('Arial', 14))
         self.temp_label.pack(anchor='w', pady=5)
 
-        self.hum_label = ttk.Label(values_frame, text="💧 Влажность: -- %", font=('Arial', 14))
+        self.hum_label = ttk.Label(values_frame, text=self.caption("💧 Влажность: -- %"), font=('Arial', 14))
         self.hum_label.pack(anchor='w', pady=5)
 
-        self.light_label = ttk.Label(values_frame, text="💡 Освещённость: --", font=('Arial', 14))
+        self.light_label = ttk.Label(values_frame, text=self.caption("💡 Освещённость: --"), font=('Arial', 14))
         self.light_label.pack(anchor='w', pady=5)
 
-        self.motion_label = ttk.Label(values_frame, text="🏃 Движение: --", font=('Arial', 14))
+        self.motion_label = ttk.Label(values_frame, text=self.caption("🏃 Движение: --"), font=('Arial', 14))
         self.motion_label.pack(anchor='w', pady=5)
 
-        self.time_label = ttk.Label(values_frame, text="🕐 Время суток: --", font=('Arial', 14))
+        self.time_label = ttk.Label(values_frame, text=self.caption("🕐 Время суток: --"), font=('Arial', 14))
         self.time_label.pack(anchor='w', pady=5)
 
         # управление симуляцией
-        control_frame = ttk.LabelFrame(self.sensors_frame, text="Управление симуляцией", padding=10)
+        control_frame = ttk.LabelFrame(parent, text="Управление симуляцией", padding=10)
         control_frame.pack(fill='x', padx=10, pady=10)
 
-        self.sim_button = ttk.Button(control_frame, text="⏸️ Остановить симуляцию",
+        self.sim_button = ttk.Button(control_frame, text=self.caption("⏸️ Остановить симуляцию"),
                                      command=self.toggle_simulation)
         self.sim_button.pack(side='left', padx=5)
 
-        ttk.Button(control_frame, text="🔄 Обновить показания",
+        ttk.Button(control_frame, text=self.caption("🔄 Обновить показания"),
                    command=self.update_sensor_display).pack(side='left', padx=5)
 
-        ttk.Button(control_frame, text="▶️ Проверить правила",
+        ttk.Button(control_frame, text=self.caption("▶️ Проверить правила"),
                    command=self.check_rules).pack(side='left', padx=5)
 
         # ручное управление ВСЕМИ датчиками
-        manual_frame = ttk.LabelFrame(self.sensors_frame, text="Ручная установка значений", padding=10)
+        manual_frame = ttk.LabelFrame(parent, text="Ручная установка значений", padding=10)
         manual_frame.pack(fill='x', padx=10, pady=10)
 
         # температура
@@ -513,8 +536,8 @@ class SmartHomeController:
         btn_frame = ttk.Frame(self.log_frame)
         btn_frame.pack(fill='x', padx=10, pady=5)
 
-        ttk.Button(btn_frame, text="🗑️ Очистить лог", command=self.clear_log).pack(side='left', padx=5)
-        ttk.Button(btn_frame, text="💾 Сохранить лог", command=self.save_log).pack(side='left', padx=5)
+        ttk.Button(btn_frame, text=self.caption("🗑️ Очистить лог"), command=self.clear_log).pack(side='left', padx=5)
+        ttk.Button(btn_frame, text=self.caption("💾 Сохранить лог"), command=self.save_log).pack(side='left', padx=5)
 
     def create_timers_tab(self):
         """Создание вкладки с активными таймерами"""
@@ -532,7 +555,7 @@ class SmartHomeController:
         self.timers_text.pack(fill='both', expand=True, padx=10, pady=10)
 
         # кнопка обновления
-        ttk.Button(self.timers_frame, text="🔄 Обновить список таймеров",
+        ttk.Button(self.timers_frame, text=self.caption("🔄 Обновить список таймеров"),
                    command=self.update_timers_display).pack(pady=5)
 
         self.update_timers_display()
@@ -541,18 +564,18 @@ class SmartHomeController:
         """Обновление отображения активных действий"""
         # обновляем время
         current_time = datetime.now().strftime("%H:%M:%S")
-        self.active_time_label.config(text=f"🕐 Текущее время: {current_time}")
+        self.active_time_label.config(text=self.caption(f"🕐 Текущее время: {current_time}"))
 
         # обновляем статус устройств
         for device, indicator in self.device_indicators.items():
             if device in self.active_actions:
                 action = self.active_actions[device]
                 if action == "включить":
-                    indicator.config(text="🟢 Включено", foreground='green')
+                    indicator.config(text=self.caption("🟢 Включено"), foreground='green')
                 else:
-                    indicator.config(text="🔴 Выключено", foreground='red')
+                    indicator.config(text=self.caption("🔴 Выключено"), foreground='red')
             else:
-                indicator.config(text="⚪ Не активно", foreground='gray')
+                indicator.config(text=self.caption("⚪ Не активно"), foreground='gray')
 
         # планируем следующее обновление
         self.root.after(1000, self.update_active_actions_display)
@@ -645,8 +668,8 @@ class SmartHomeController:
 
         btn_frame = ttk.Frame(dialog)
         btn_frame.pack(pady=10)
-        ttk.Button(btn_frame, text="✅ Применить выбранное", command=resolve_conflicts).pack(side='left', padx=5)
-        ttk.Button(btn_frame, text="❌ Отмена", command=dialog.destroy).pack(side='left', padx=5)
+        ttk.Button(btn_frame, text=self.caption("✅ Применить выбранное"), command=resolve_conflicts).pack(side='left', padx=5)
+        ttk.Button(btn_frame, text=self.caption("❌ Отмена"), command=dialog.destroy).pack(side='left', padx=5)
 
     def add_rule(self):
         """Добавление нового правила"""
@@ -889,21 +912,21 @@ class SmartHomeController:
         if self.simulation_active:
             self.root.after_cancel(self.simulation_job)
             self.simulation_active = False
-            self.sim_button.config(text="▶️ Запустить симуляцию")
+            self.sim_button.config(text=self.caption("▶️ Запустить симуляцию"))
             self.add_log_entry("⏸️ Симуляция остановлена")
         else:
             self.simulation_active = True
-            self.sim_button.config(text="⏸️ Остановить симуляцию")
+            self.sim_button.config(text=self.caption("⏸️ Остановить симуляцию"))
             self.start_simulation()
             self.add_log_entry("▶️ Симуляция запущена")
 
     def update_sensor_display(self):
         """Обновление отображения датчиков"""
-        self.temp_label.config(text=f"🌡️ Температура: {self.sensors['temperature']} °C")
-        self.hum_label.config(text=f"💧 Влажность: {self.sensors['humidity']} %")
-        self.light_label.config(text=f"💡 Освещённость: {self.sensors['light']}")
-        self.motion_label.config(text=f"🏃 Движение: {'Да' if self.sensors['motion'] else 'Нет'}")
-        self.time_label.config(text=f"🕐 Время суток: {self.time_of_day}")
+        self.temp_label.config(text=self.caption(f"🌡️ Температура: {self.sensors['temperature']} °C"))
+        self.hum_label.config(text=self.caption(f"💧 Влажность: {self.sensors['humidity']} %"))
+        self.light_label.config(text=self.caption(f"💡 Освещённость: {self.sensors['light']}"))
+        self.motion_label.config(text=self.caption(f"🏃 Движение: {'Да' if self.sensors['motion'] else 'Нет'}"))
+        self.time_label.config(text=self.caption(f"🕐 Время суток: {self.time_of_day}"))
 
     def apply_manual_values(self):
         """Применение ручных значений всех датчиков"""
@@ -932,7 +955,7 @@ class SmartHomeController:
             self.log = self.log[-1000:]
 
         if hasattr(self, 'log_text'):
-            self.log_text.insert('end', log_entry + '\n')
+            self.log_text.insert('end', f"[{timestamp}] {self.caption(message)}\n")
             self.log_text.see('end')
 
     def clear_log(self):
@@ -1003,12 +1026,17 @@ def main():
                         help="Строка подключения PostgreSQL (или переменная окружения DATABASE_URL)")
     parser.add_argument("--demo", action="store_true",
                         help="Демонстрационные данные: без платы и без базы")
+    parser.add_argument("--figma", action="store_true", help="Предпросмотр оформления по макету")
     args = parser.parse_args()
     # Источник выбирается сам: PostgreSQL, затем SQLite приёмника, затем демо-данные.
     readings = open_source(sqlite_path=args.telemetry_db,
                            database_url=args.database_url or os.environ.get("DATABASE_URL"),
                            demo=args.demo)
     root = tk.Tk()
+    root.figma = args.figma
+    if args.figma:
+        from figma_preview import install
+        install(root)
     app = SmartHomeController(root, args.telemetry_db, readings)
     root.mainloop()
 
