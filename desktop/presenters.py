@@ -11,6 +11,9 @@ import statistics
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+import board_protocol as bp
+import relay_client as rc
+
 MISSING = "н/д"
 
 
@@ -220,3 +223,56 @@ def build_chart(points, start: datetime, end: datetime, width: int, height: int)
     empty = not temp_segments and not hum_segments
     return ChartModel((left, top, right, bottom), temp_segments, hum_segments,
                       left_ticks, right_ticks, x_ticks, empty)
+
+
+# ---------------------------------------------------------------- реле
+
+MODE_TEXT = {"A": "автоматически", "M": "ручное включение на время", "O": "принудительно выключено"}
+
+
+def _clock(hhmm: int) -> str:
+    return f"{hhmm // 100:02d}:{hhmm % 100:02d}"
+
+
+def rule_text(rule: str, on: int, off: int) -> str:
+    """Правило канала словами (тип и пороги так, как их хранит плата)."""
+    if rule == "X":
+        return "правила нет"
+    if rule == "H":
+        return f"влажность выше {on} %" if on == off else \
+            f"влажность: включить выше {on} %, выключить при {off} % и ниже"
+    if rule == "B":
+        return f"освещённость выше {on} (АЦП)" if on == off else \
+            f"освещённость: включить выше {on}, выключить при {off} и ниже (АЦП)"
+    if rule == "L":
+        return f"освещённость: включить при {on} и ниже, выключить при {off} и выше (АЦП)"
+    if rule == "S":
+        return f"ежедневно с {_clock(on)} до {_clock(off)}"
+    return f"{rule} {on}/{off}"
+
+
+def relay_status(state) -> tuple[str, str]:
+    """(ВКЛ или ВЫКЛ, уровень 'on' или 'off'). Это сигнал на выход, не проверка контактов."""
+    return ("ВКЛ", "on") if state.output_on else ("ВЫКЛ", "off")
+
+
+def relay_detail(state) -> str:
+    return (f"режим: {MODE_TEXT.get(state.mode, state.mode)} · "
+            f"правило: {rule_text(state.rule, state.on, state.off)}")
+
+
+def relay_error_text(error: Exception) -> str:
+    """Понятное сообщение для журнала команд и состояния канала."""
+    if isinstance(error, rc.RelayTimeout):
+        return "Плата не ответила. Правило могло примениться: нажмите «Перечитать состояние»."
+    if isinstance(error, rc.RelayRejected):
+        return f"Плата отклонила команду (код {error.code}). Проверьте значения и повторите."
+    if isinstance(error, rc.RelayMismatch):
+        return "Плата подтвердила не то значение, которое отправлено. Перечитайте состояние."
+    if isinstance(error, rc.RelayLinkError):
+        return f"Сбой порта: {error}. Проверьте, что порт не занят другой программой."
+    if isinstance(error, (ConnectionError,)):
+        return str(error)
+    if isinstance(error, bp.ProtocolError):
+        return f"Недопустимое значение: {error}"
+    return f"Ошибка: {error}"

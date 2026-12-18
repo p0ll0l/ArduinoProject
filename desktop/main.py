@@ -14,6 +14,7 @@ from rules_engine import find_conflicts, rule_matches, rules_conflict
 from readings_source import open_source
 from telemetry import latest_summary
 from ui_arduino import HistoryTab, ReadingsTab
+from ui_relays import RelaysTab
 
 
 class SmartHomeController:
@@ -334,6 +335,11 @@ class SmartHomeController:
         self.history_frame = ttk.Frame(self.notebook)
         self.notebook.insert(1, self.history_frame, text="📈 История и журнал")
         self.history_tab = HistoryTab(self.root, self.history_frame, info.source)
+
+        self.relays_frame = ttk.Frame(self.notebook)
+        self.notebook.insert(2, self.relays_frame, text="🔌 Реле")
+        self.relays_tab = RelaysTab(self.root, self.relays_frame, lambda: self.rules,
+                                    describe_rule=self.rule_to_string)
 
         self.notebook.select(self.readings_frame)
 
