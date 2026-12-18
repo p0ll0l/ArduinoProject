@@ -11,6 +11,7 @@ import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -234,6 +235,9 @@ class RelaysTabTests(UiSmokeBase):
         self.service = relay_service.RelayService(**service_kw)
         self.addCleanup(self.service.shutdown)
         import ui_relays
+        ports = patch.object(ui_relays, "list_ports", return_value=[])
+        ports.start()
+        self.addCleanup(ports.stop)
         self.tab = ui_relays.RelaysTab(self.root, self.parent, lambda: list(rules), service=self.service,
                                        describe_rule=lambda r: r["device"])
         return self.tab
