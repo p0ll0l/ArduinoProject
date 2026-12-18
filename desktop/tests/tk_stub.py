@@ -120,7 +120,9 @@ class Listbox(Widget):
     def insert(self, index, text):
         self.lines.insert(0 if index == 0 else len(self.lines), text)
     def delete(self, index, last=None):
-        if index == "end":
+        if last == "end":
+            del self.lines[index:]
+        elif index == "end":
             self.lines.pop()
         else:
             del self.lines[index]

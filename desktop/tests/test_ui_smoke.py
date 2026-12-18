@@ -111,6 +111,37 @@ class ReadingsTabTests(UiSmokeBase):
         self.assertTrue(tab.link_var.get().startswith("● Связь есть"))
         self.assertIn("восстановлена", tab.alerts.lines[0])
 
+    def test_old_packet_on_start_and_after_switch(self):
+        old = datetime.now(timezone.utc) - timedelta(minutes=5)
+        source = FixedSource(reading(), old)
+        tab = self.tab(source)
+        self.assertIn("Нет связи", tab.link_var.get())
+        tab.refresh()
+        self.assertEqual(len(tab.alerts.lines), 1)
+        history = self.ui.HistoryTab(self.root, self.parent, source)
+        tab.on_change = history.reload
+        source._history = [reading()]
+        source._last = datetime.now(timezone.utc)
+        tab.device_var.set("d2")
+        tab._device_changed()
+        self.assertEqual(len(history.table.rows), 1)
+        self.assertIn("Связь есть", tab.link_var.get())
+        self.assertFalse(tab.alerts.lines)
+
+    def test_new_limits_and_popup_toggle(self):
+        from settings_service import Settings
+        source = FixedSource(reading(), datetime.now(timezone.utc))
+        tab = self.tab(source)
+        events = []
+        tab.configure(Settings(high=20), lambda name, alerts: events.append(name))
+        tab.refresh()
+        self.assertEqual(events, ["d1"])
+        tab.configure(Settings(high=20, popups=False), None)
+        source._latest = reading(temperature=18)
+        tab.refresh()
+        self.assertEqual(events, ["d1"])
+        self.assertIn("снова в норме", tab.alerts.lines[0])
+
     def test_read_error_is_shown_not_raised(self):
         tab = self.tab(FixedSource(error="database is locked"))
         self.assertIn("Ошибка чтения данных: database is locked", tab.link_var.get())
@@ -358,6 +389,53 @@ class RelaysTabTests(UiSmokeBase):
 
 
 class MainIntegrationTests(UiSmokeBase):
+    def timer_app(self, restart):
+        import main
+        app = main.SmartHomeController.__new__(main.SmartHomeController)
+        app.active_timers, app.matched_timers, app.active_actions, app.log = [], [], {}, []
+        app.sensors, app.time_of_day = {"temperature": 26}, "день"
+        app.rules = [dict(device="кондиционер", action="включить", temperature=">25",
+                          timer=30, restart=restart)]
+        app.check_rules()
+        return app
+
+    def test_fixed_timer_requires_new_transition_after_expiry(self):
+        app = self.timer_app(False)
+        timer = app.active_timers[0]
+        end = timer["end_time"]
+        app.check_rules()
+        self.assertEqual(timer["end_time"], end)
+        app.sensors["temperature"] = 24
+        app.check_rules()
+        app.sensors["temperature"] = 26
+        app.check_rules()
+        self.assertEqual(timer["end_time"], end)
+        timer["end_time"] = datetime.now() - timedelta(seconds=1)
+        app.check_rules()
+        self.assertFalse(app.active_timers)
+        self.assertEqual(app.active_actions["кондиционер"], "выключить")
+        app.sensors["temperature"] = 25
+        app.check_rules()
+        app.sensors["temperature"] = 26
+        app.check_rules()
+        self.assertEqual(len(app.active_timers), 1)
+
+    def test_restart_counts_from_last_match_without_log_spam(self):
+        app = self.timer_app(True)
+        timer = app.active_timers[0]
+        timer["end_time"] -= timedelta(minutes=5)
+        previous, logs = timer["end_time"], list(app.log)
+        app.check_rules()
+        self.assertGreater(timer["end_time"], previous)
+        self.assertEqual(app.log, logs)
+        end = timer["end_time"]
+        app.sensors["temperature"] = 20
+        app.check_rules()
+        self.assertEqual(timer["end_time"], end)
+        timer["end_time"] = datetime.now() - timedelta(seconds=1)
+        app.check_rules()
+        self.assertFalse(app.active_timers)
+
     def test_new_tabs_are_inserted_first_and_selected(self):
         import main
         app = main.SmartHomeController.__new__(main.SmartHomeController)

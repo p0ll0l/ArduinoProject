@@ -54,10 +54,10 @@ HOURS = 24
 ARCHIVE_HOURS = 3
 
 
-def generate_rows(now: datetime) -> list[tuple]:
+def generate_rows(now: datetime, *, uploaded_at=None) -> list[tuple]:
     """Строки для INSERT. now: местное время без пояса (datetime.now())."""
     now = now.replace(microsecond=0)
-    uploaded_at = datetime.now(timezone.utc)
+    uploaded_at = uploaded_at or datetime.now(timezone.utc)
     count = HOURS * 60 // STEP_MINUTES
     rows = []
     for index in range(count):

@@ -14,7 +14,7 @@ import presenters as pr
 from notifications import HIGH, LINK_LOST, LOW, LinkMonitor, Threshold, ThresholdMonitor
 from readings_service import downsample
 
-# Пока пороги заданы здесь; следующий шаг (#95) вынесет их в настройки.
+
 DEFAULT_THRESHOLDS = {
     "temperature": Threshold(low=16, high=28, margin=1),
     "humidity": Threshold(high=70, margin=3),
@@ -39,11 +39,16 @@ class ReadingsTab:
     REFRESH_MS = 2000
     MAX_ALERTS = 100
 
-    def __init__(self, root, parent, info, thresholds=None, link_timeout=LINK_TIMEOUT):
+    def __init__(self, root, parent, info, thresholds=None, link_timeout=LINK_TIMEOUT, device="", notify=None):
         self.root = root
         self.info = info
         self.source = info.source
-        self.thresholds = ThresholdMonitor(thresholds or DEFAULT_THRESHOLDS)
+        self.notify = notify
+        self.on_change = None
+        self.preferred = device
+        self.limits = thresholds or DEFAULT_THRESHOLDS
+        self.timeout = link_timeout
+        self.thresholds = ThresholdMonitor(self.limits)
         self.link = LinkMonitor(link_timeout, time.time())
         self.card_vars = {}
         self._after_id = None
@@ -76,14 +81,9 @@ class ReadingsTab:
         device_row.grid(row=1, column=0, sticky="ew")
         ttk.Label(device_row, text="Устройство:").pack(side="left")
         self.device_var = tk.StringVar()
-        try:
-            names = self.source.devices()
-        except Exception:
-            names = []
-        self.device_box = ttk.Combobox(device_row, textvariable=self.device_var, values=names,
+        self.device_box = ttk.Combobox(device_row, textvariable=self.device_var,
                                        state="readonly", width=24)
-        if names:
-            self.device_var.set(names[0])
+        self.device_row = device_row
         self.device_box.pack(side="left", padx=8)
         self.device_box.bind("<<ComboboxSelected>>", self._device_changed)
 
@@ -116,7 +116,29 @@ class ReadingsTab:
     # ------------------------------------------------------------ обновление
 
     def _device_changed(self, _event=None):
-        self.source.select(self.device_var.get())
+        self.preferred = self.device_var.get()
+        self._select(self.preferred)
+        self.refresh()
+
+    def _select(self, name):
+        self.device_var.set(name)
+        self.source.select(name)
+        self.link = LinkMonitor(self.timeout, time.time())
+        self.thresholds = ThresholdMonitor(self.limits)
+        self.alerts.delete(0, "end")
+        if self.on_change:
+            self.on_change()
+
+    def configure(self, settings, notify):
+        self.notify = notify
+        self.timeout = settings.timeout
+        self.link.set_timeout(self.timeout)
+        if self.limits != settings.thresholds():
+            self.limits = settings.thresholds()
+            self.thresholds = ThresholdMonitor(self.limits)
+        self.preferred = settings.device
+        if settings.device and settings.device != self.device_var.get():
+            self._select(settings.device)
         self.refresh()
 
     def _tick(self):
@@ -129,9 +151,16 @@ class ReadingsTab:
         if self._after_id is not None:
             self.root.after_cancel(self._after_id)
         try:
+            names = self.source.devices()
+            self.device_box.configure(values=names)
+            if self.preferred and self.preferred != self.device_var.get():
+                self._select(self.preferred)
+            elif not self.device_var.get() and names:
+                self._select(names[0])
             reading = self.source.latest()
             last_received = self.source.last_received_at()
         except Exception as error:   # база занята, пропала, нет таблицы
+            self._add_alerts(self.link.check(time.time()))
             self.link_var.set(f"Ошибка чтения данных: {error}")
             self.link_label.configure(foreground=COLORS["lost"])
         else:
@@ -150,16 +179,21 @@ class ReadingsTab:
         alerts = []
         if reading is not None:
             alerts += self.thresholds.update(reading.as_sensors(), at=now)
-        if last_received is not None and last_received.timestamp() > self.link.last_packet:
-            alerts += self.link.packet_received(last_received.timestamp())
-        else:
-            alerts += self.link.check(now)
+        if last_received is not None:
+            stamp = last_received.timestamp()
+            if now - stamp <= self.timeout:
+                alerts += self.link.packet_received(stamp)
+            else:
+                self.link.last_packet = stamp
+        alerts += self.link.check(now)
         text, level = pr.link_label(last_received, self.link.lost)
         self.link_var.set("● " + text)
         self.link_label.configure(foreground=COLORS[level])
         self._add_alerts(alerts)
 
     def _add_alerts(self, alerts):
+        if alerts and self.notify:
+            self.notify(self.device_var.get(), alerts)
         for alert in alerts:
             stamp = datetime.fromtimestamp(alert.at).strftime("%H:%M:%S") if alert.at else ""
             self.alerts.insert(0, f"{stamp}  {alert.message}")
