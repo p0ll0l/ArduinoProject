@@ -13,6 +13,7 @@ from tkinter import ttk
 import presenters as pr
 from notifications import HIGH, LINK_LOST, LOW, LinkMonitor, Threshold, ThresholdMonitor
 from readings_service import downsample
+from readings_source import DemoSource
 
 
 DEFAULT_THRESHOLDS = {
@@ -306,7 +307,8 @@ class HistoryTab:
         width = width if width >= 100 else 900    # пока окно не показано
         height = height if height >= 100 else 280
         start, end = self.range
-        model = pr.build_chart(self.points, start, end, width, height)
+        model = pr.build_chart(self.points, start, end, width, height,
+                               demo=isinstance(self.source, DemoSource))
         left, top, right, bottom = model.plot
         canvas.create_rectangle(left, top, right, bottom, outline="#D9DEE5")
         for y, text in model.left_ticks:

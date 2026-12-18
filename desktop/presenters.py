@@ -171,15 +171,19 @@ class ChartModel:
 MARGIN = (56, 16, 56, 28)  # слева, сверху, справа, снизу
 
 
-def _scale(values):
+def _scale(values, min_span=0):
     low, high = min(values), max(values)
-    if high - low < 1:
+    if high - low < min_span:
+        middle = (low + high) / 2
+        low, high = middle - min_span / 2, middle + min_span / 2
+    elif high - low < 1:
         low, high = low - 0.5, high + 0.5
     pad = (high - low) * 0.1
     return low - pad, high + pad
 
 
-def build_chart(points, start: datetime, end: datetime, width: int, height: int) -> ChartModel:
+def build_chart(points, start: datetime, end: datetime, width: int, height: int, *,
+                demo=False) -> ChartModel:
     left, top, right_margin, bottom_margin = MARGIN
     right, bottom = width - right_margin, height - bottom_margin
     plot_w, plot_h = right - left, bottom - top
@@ -188,17 +192,21 @@ def build_chart(points, start: datetime, end: datetime, width: int, height: int)
 
     span = (end - start).total_seconds()
     threshold = gap_threshold([p.time for p in points])
+    if demo:
+        # В начале сеанса архив идёт раз в 10 минут, новые замеры — раз в 10 секунд.
+        # При прореживании графика одна точка может включать несколько архивных строк.
+        threshold = max(threshold, 600 * max((getattr(p, "count", 1) for p in points), default=1))
 
     def x_of(moment):
         fraction = min(max((moment - start).total_seconds() / span, 0.0), 1.0)
         return round(left + fraction * plot_w, 1)
 
-    def build(getter):
+    def build(getter, min_span):
         segments = split_segments(points, getter, threshold)
         values = [v for seg in segments for _, v in seg]
         if not values:
             return [], []
-        low, high = _scale(values)
+        low, high = _scale(values, min_span if demo else 0)
 
         def y_of(value):
             return round(bottom - (value - low) / (high - low) * plot_h, 1)
@@ -207,8 +215,8 @@ def build_chart(points, start: datetime, end: datetime, width: int, height: int)
         ticks = [(y_of(v), format_number(v)) for v in (high, (low + high) / 2, low)]
         return shaped, ticks
 
-    temp_segments, left_ticks = build(lambda p: p.temperature)
-    hum_segments, right_ticks = build(lambda p: p.humidity)
+    temp_segments, left_ticks = build(lambda p: p.temperature, 3)
+    hum_segments, right_ticks = build(lambda p: p.humidity, 10)
 
     one_day = (end - start) <= timedelta(days=1, minutes=1)
     x_ticks = []
