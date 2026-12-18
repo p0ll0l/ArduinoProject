@@ -101,7 +101,22 @@ class DemoSourceTests(unittest.TestCase):
         self.assertGreater(len(day), 30)
         self.assertEqual(day, sorted(day, key=lambda r: r.time))
         self.assertTrue(any(r.temperature is None for r in source.history(datetime(2026, 12, 15), datetime(2026, 12, 17))))
-        self.assertLess(datetime.now(timezone.utc) - source.last_received_at(), timedelta(seconds=5))
+        self.assertEqual(source.last_received_at(), now.astimezone(timezone.utc))
+
+    def test_demo_appends_without_rewriting_history(self):
+        now = datetime(2026, 12, 16, 23, 59, 55)
+        source = DemoSource(lambda: now)
+        start, end = now - timedelta(days=1), now + timedelta(days=1)
+        original = source.history(start, end)
+        now += timedelta(seconds=9)
+        self.assertEqual(source.latest(), original[-1])
+        now += timedelta(seconds=1)
+        self.assertEqual(source.latest().time, now)
+        now += timedelta(seconds=20)
+        rows = source.history(start, end)
+        self.assertEqual(rows[:-3], original)
+        self.assertEqual(source.history(start, end, limit=3), rows[-3:])
+        self.assertEqual(len({r.record_id for r in rows}), len(rows))
 
 
 class FakeCursor:

@@ -8,10 +8,12 @@ open_source() сам выбирает доступный: PostgreSQL (если �
 
 from __future__ import annotations
 
+import math
 import sqlite3
+from collections import deque
 from contextlib import closing
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from readings_service import DEFAULT_HISTORY_LIMIT, Reading, ReadingsService
@@ -120,17 +122,34 @@ class DemoSource:
 
     DEVICE = "demo"
 
-    def __init__(self, now_func=datetime.now):
-        self._now = now_func
+    STEP = timedelta(seconds=10)
 
-    def _readings(self) -> list[Reading]:
+    def __init__(self, now_func=datetime.now):
         from seed_test_data import generate_rows
+        self._now = now_func
+        self._start = self._now().replace(microsecond=0)
+        self._tick = 0
         result = []
-        for _, record_id, measured, received, temperature, humidity, light, co, _ in generate_rows(self._now()):
+        rows = generate_rows(self._start, uploaded_at=self._start.astimezone(timezone.utc))
+        for _, record_id, measured, received, temperature, humidity, light, co, _ in rows:
             when = measured if measured is not None else received.astimezone().replace(tzinfo=None)
             result.append(Reading(self.DEVICE, record_id, when, measured is not None, received,
                                   temperature, humidity, light, co))
-        return sorted(result, key=lambda r: r.time)
+        self._rows = deque(sorted(result, key=lambda r: r.time), maxlen=DEFAULT_HISTORY_LIMIT)
+        self._base = self._rows[-1]
+
+    def _advance(self):
+        target = (self._now() - self._start) // self.STEP
+        # После сна ПК восстанавливаем только ту часть истории, которая поместится в память.
+        for tick in range(max(self._tick, target - self._rows.maxlen) + 1, target + 1):
+            when = self._start + tick * self.STEP
+            wave = math.sin(tick / 9)
+            self._rows.append(Reading(
+                self.DEVICE, f"live-{tick}", when, True, when.astimezone(timezone.utc),
+                round(self._base.temperature + 1.5 * wave, 1),
+                round(self._base.humidity - 4 * wave, 1),
+                max(0, min(1023, self._base.light + round(60 * wave))), 300 + tick % 23))
+            self._tick = tick
 
     def devices(self) -> list[str]:
         return [self.DEVICE]
@@ -139,14 +158,15 @@ class DemoSource:
         pass
 
     def latest(self) -> Reading | None:
-        readings = self._readings()
-        return readings[-1] if readings else None
+        self._advance()
+        return self._rows[-1]
 
     def last_received_at(self) -> datetime | None:
-        return datetime.now(timezone.utc)   # «пакеты идут»: демо-плата всегда на связи
+        return self.latest().received_at
 
     def history(self, start: datetime, end: datetime, limit: int = DEFAULT_HISTORY_LIMIT) -> list[Reading]:
-        return [r for r in self._readings() if start <= r.time < end][-limit:]
+        self._advance()
+        return [r for r in self._rows if start <= r.time < end][-limit:]
 
 
 @dataclass
