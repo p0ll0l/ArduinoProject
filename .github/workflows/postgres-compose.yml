@@ -1,0 +1,60 @@
+name: PostgreSQL Compose storage
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  compose-storage:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_PROJECT_NAME: arduino_postgres_ci
+      POSTGRES_DB: smart_house_test
+      POSTGRES_USER: smoke
+      POSTGRES_PASSWORD: smoke_only
+      POSTGRES_PORT: '15432'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify database upgrade and storage after container removal
+        run: |
+          set -euo pipefail
+          compose() { docker compose "$@"; }
+          database() {
+            compose exec -T db psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"
+          }
+          trap 'compose down --volumes' EXIT
+          compose up -d --wait --wait-timeout 90 db
+
+          # Simulate the table created on a user's machine by the existing receiver.
+          python3 - <<'PY' | database
+          import ast
+          from pathlib import Path
+
+          module = ast.parse(Path("receiver/collect.py").read_text())
+          assignment = next(
+              node for node in module.body if isinstance(node, ast.Assign)
+              and any(isinstance(target, ast.Name) and target.id == "CREATE_TABLE" for target in node.targets)
+          )
+          print(ast.literal_eval(assignment.value).strip().rstrip(";") + ";")
+          PY
+          database <<'SQL'
+          INSERT INTO arduino_readings
+            (device_id, record_id, measured_at, temperature_c, humidity_pct, light_raw, co_raw, payload)
+          VALUES ('compose-ci', '1-1', '2026-12-05 10:00:00', 21, 41, 101, 11, 'legacy-layout');
+          SQL
+          for file in db/migrations/*.sql; do
+            database < "$file"
+          done
+
+          before=$(compose ps -q db)
+          test -n "$before"
+          compose down
+          compose up -d --wait --wait-timeout 90 db
+          after=$(compose ps -q db)
+          test -n "$after" && test "$before" != "$after"
+          row=$(database -Atc "SELECT payload FROM arduino_readings WHERE device_id = 'compose-ci' AND record_id = '1-1'")
+          test "$row" = 'legacy-layout'
+          hourly=$(database -Atc "SELECT sample_count FROM arduino_readings_hourly WHERE device_id = 'compose-ci'")
+          test "$hourly" = 1
+          echo "A different PostgreSQL container recovered the pre-migration row from the named volume."
