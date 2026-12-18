@@ -39,6 +39,18 @@ class ConditionTests(unittest.TestCase):
             with self.subTest(condition=text, value=value):
                 self.assertEqual(condition_matches(text, value), expected)
 
+    def test_nonfinite_readings_never_match(self):
+        for value in (float("nan"), "NaN", float("inf"), float("-inf")):
+            for operator in (">", ">=", "<", "<=", "="):
+                with self.subTest(value=value, operator=operator):
+                    self.assertFalse(condition_matches(operator + "65", value))
+
+    def test_humidity_requires_valid_reading_above_threshold(self):
+        sample = rule(humidity=">65")
+        for value, expected in ((float("nan"), False), (65.0, False), (65.1, True)):
+            with self.subTest(value=value):
+                self.assertEqual(rule_matches(sample, {"humidity": value}, "день"), expected)
+
     def test_broken_condition_is_not_met(self):
         # Битое условие не должно включать прибор.
         for text in ["", "abc", ">", "25", ">>5", None]:
