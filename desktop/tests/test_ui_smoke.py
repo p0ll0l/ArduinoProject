@@ -111,6 +111,37 @@ class ReadingsTabTests(UiSmokeBase):
         self.assertTrue(tab.link_var.get().startswith("● Связь есть"))
         self.assertIn("восстановлена", tab.alerts.lines[0])
 
+    def test_old_packet_on_start_and_after_switch(self):
+        old = datetime.now(timezone.utc) - timedelta(minutes=5)
+        source = FixedSource(reading(), old)
+        tab = self.tab(source)
+        self.assertIn("Нет связи", tab.link_var.get())
+        tab.refresh()
+        self.assertEqual(len(tab.alerts.lines), 1)
+        history = self.ui.HistoryTab(self.root, self.parent, source)
+        tab.on_change = history.reload
+        source._history = [reading()]
+        source._last = datetime.now(timezone.utc)
+        tab.device_var.set("d2")
+        tab._device_changed()
+        self.assertEqual(len(history.table.rows), 1)
+        self.assertIn("Связь есть", tab.link_var.get())
+        self.assertFalse(tab.alerts.lines)
+
+    def test_new_limits_and_popup_toggle(self):
+        from settings_service import Settings
+        source = FixedSource(reading(), datetime.now(timezone.utc))
+        tab = self.tab(source)
+        events = []
+        tab.configure(Settings(high=20), lambda name, alerts: events.append(name))
+        tab.refresh()
+        self.assertEqual(events, ["d1"])
+        tab.configure(Settings(high=20, popups=False), None)
+        source._latest = reading(temperature=18)
+        tab.refresh()
+        self.assertEqual(events, ["d1"])
+        self.assertIn("снова в норме", tab.alerts.lines[0])
+
     def test_read_error_is_shown_not_raised(self):
         tab = self.tab(FixedSource(error="database is locked"))
         self.assertIn("Ошибка чтения данных: database is locked", tab.link_var.get())

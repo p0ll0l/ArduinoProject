@@ -1,4 +1,5 @@
 import argparse
+from dataclasses import replace
 import os
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -15,6 +16,8 @@ from readings_source import open_source
 from telemetry import latest_summary
 from ui_arduino import HistoryTab, ReadingsTab
 from ui_relays import RelaysTab
+import settings_service as profiles
+from ui_settings import Setup, Popup
 
 
 class SmartHomeController:
@@ -330,7 +333,19 @@ class SmartHomeController:
         """Вкладки с данными Arduino: показания и история. Источник выбран автоматически."""
         self.readings_frame = ttk.Frame(self.notebook)
         self.notebook.insert(0, self.readings_frame, text="📟 Показания")
-        self.readings_tab = ReadingsTab(self.root, self.readings_frame, info)
+        self.profile_path = profiles.profile_path(info.kind)
+        try:
+            profile = profiles.load(self.profile_path)
+        except (OSError, ValueError, TypeError, OverflowError):
+            profile = None
+            info.problems.append("Не удалось прочитать профиль, проверьте настройки")
+        self.profile = profile or profiles.Settings()
+        self.popup = Popup(self.root)
+        self.readings_tab = ReadingsTab(
+            self.root, self.readings_frame, info, self.profile.thresholds(), self.profile.timeout,
+            self.profile.device, self.popup.show if profile and profile.popups else None)
+        ttk.Button(self.readings_tab.device_row, text="Настройки…",
+                   command=self.open_settings).pack(side="right")
 
         self.history_frame = ttk.Frame(self.notebook)
         self.notebook.insert(1, self.history_frame, text="📈 История и журнал")
@@ -341,7 +356,33 @@ class SmartHomeController:
         self.relays_tab = RelaysTab(self.root, self.relays_frame, lambda: self.rules,
                                     describe_rule=self.rule_to_string)
 
+        self.readings_tab.on_change = self.history_tab.reload
+        self.configure_port(self.profile)
         self.notebook.select(self.readings_frame)
+        if profile is None:
+            self.root.after(100, self.open_settings)
+
+    def configure_port(self, profile):
+        self.relays_tab.mode_var.set("serial" if profile.port else "demo")
+        self.relays_tab.port_var.set(profile.port)
+        self.relays_tab._update_controls()
+
+    def relay_busy(self):
+        return self.relays_tab.service.connected or bool(self.relays_tab.pending)
+
+    def open_settings(self):
+        tab = self.readings_tab
+        current = replace(self.profile, device=tab.device_var.get())
+        Setup(self.root, current, tab.device_box.cget("values"), self.apply_settings, self.relay_busy)
+
+    def apply_settings(self, profile):
+        if self.relay_busy() and profile.port != self.profile.port:
+            raise ValueError("Для смены порта сначала отключите плату на вкладке «Реле»")
+        profiles.save(self.profile_path, profile)
+        self.profile = profile
+        if not self.relay_busy():
+            self.configure_port(profile)
+        self.readings_tab.configure(profile, self.popup.show if profile.popups else None)
 
     def create_telemetry_tab(self, database):
         frame = ttk.Frame(self.notebook, padding=20)
