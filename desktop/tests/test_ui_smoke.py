@@ -7,6 +7,7 @@
 """
 
 import sys
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -179,15 +180,194 @@ class HistoryTabTests(UiSmokeBase):
         self.assertTrue(tab.canvas.items)
 
 
+def wait(tab, seconds=5.0):
+    """Дождаться, пока рабочий поток закончит все команды (опрос как в окне)."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        tab.root.run_after()
+        if not tab.pending:
+            return
+        time.sleep(0.005)
+    raise AssertionError("команды не завершились")
+
+
+def click(button):
+    button.options["command"]()
+
+
+class RelaysTabTests(UiSmokeBase):
+    def make(self, rules=(), **service_kw):
+        import relay_service
+        service_kw.setdefault("timeout", 0.3)
+        service_kw.setdefault("demo_sleep", lambda s: time.sleep(0.001))
+        self.service = relay_service.RelayService(**service_kw)
+        self.addCleanup(self.service.shutdown)
+        import ui_relays
+        self.tab = ui_relays.RelaysTab(self.root, self.parent, lambda: list(rules), service=self.service,
+                                       describe_rule=lambda r: r["device"])
+        return self.tab
+
+    def connect_demo(self, tab):
+        click(tab.connect_btn)
+        wait(tab)
+        return tab
+
+    def pill(self, tab, channel):
+        return tab.channels[channel]["pill"].get()
+
+    def test_nothing_can_be_sent_before_connecting(self):
+        tab = self.make()
+        self.assertEqual(tab.write_btn.options["state"], "disabled")
+        self.assertTrue(all(b.options["state"] == "disabled" for b in tab.channels[1]["buttons"]))
+        self.assertEqual(tab.connect_btn.options["state"], "normal")
+        self.assertEqual(tab.status_var.get(), "Не подключено")
+
+    def test_demo_connect_reads_state_and_enables_controls(self):
+        tab = self.connect_demo(self.make())
+        self.assertEqual(tab.status_var.get(), "Подключено: демо-плата")
+        self.assertEqual(self.pill(tab, 1), "ВЫКЛ")
+        self.assertIn("автоматически", tab.channels[1]["detail"].get())
+        self.assertEqual(tab.write_btn.options["state"], "normal")
+        self.assertEqual(tab.connect_btn.options["state"], "disabled")
+        self.assertEqual(tab.disconnect_btn.options["state"], "normal")
+
+    def test_manual_off_and_auto(self):
+        tab = self.connect_demo(self.make())
+        tab.channels[1]["minutes"].set("5")
+        click(tab.channels[1]["buttons"][0])
+        wait(tab)
+        self.assertEqual(self.pill(tab, 1), "ВКЛ")
+        self.assertIn("ручное включение", tab.channels[1]["detail"].get())
+        self.assertEqual(self.service.board.modes[1], "M")
+        click(tab.channels[1]["buttons"][1])          # Выключить
+        wait(tab)
+        self.assertEqual((self.pill(tab, 1), self.service.board.modes[1]), ("ВЫКЛ", "O"))
+        click(tab.channels[1]["buttons"][2])          # Авто
+        wait(tab)
+        self.assertIn("автоматически", tab.channels[1]["detail"].get())
+
+    def test_bad_minutes_are_rejected_without_sending(self):
+        tab = self.connect_demo(self.make())
+        sent = len(self.service.board.received)
+        for text in ("0", "61", "abc", ""):
+            tab.channels[1]["minutes"].set(text)
+            click(tab.channels[1]["buttons"][0])
+        self.assertEqual(len(self.service.board.received), sent)
+        self.assertIn("от 1 до 60", tab.log.lines[0])
+
+    def test_write_rule_from_the_form_is_confirmed_by_the_board(self):
+        tab = self.connect_demo(self.make())
+        tab.rule_channel.set("2")
+        tab.rule_kind.set("Освещённость ниже порога")
+        tab._kind_changed()
+        self.assertEqual((tab.on_value.get(), tab.off_value.get()), ("250", "350"))
+        click(tab.write_btn)
+        wait(tab)
+        self.assertEqual(self.service.board.rules[2], ("L", 250, 350))
+        self.assertIn("250 и ниже", tab.channels[2]["detail"].get())
+        self.assertTrue(any("подтверждено платой" in line for line in tab.log.lines))
+
+    def test_invalid_rule_is_explained_and_never_sent(self):
+        tab = self.connect_demo(self.make())
+        sent = len(self.service.board.received)
+        tab.on_value.set("50")
+        tab.off_value.set("60")          # выключить выше, чем включить
+        click(tab.write_btn)
+        self.assertEqual(len(self.service.board.received), sent)
+        self.assertIn("Плата не примет", tab.rule_hint.get())
+
+    def test_clear_rule(self):
+        tab = self.connect_demo(self.make())
+        click(tab.write_btn)
+        wait(tab)
+        click(tab.clear_btn)
+        wait(tab)
+        self.assertEqual(self.service.board.rules[1], ("X", 0, 0))
+        self.assertIn("правила нет", tab.channels[1]["detail"].get())
+
+    def test_no_reply_shows_timeout_and_reread_recovers(self):
+        tab = self.connect_demo(self.make())
+        click(tab.fault_btn)
+        click(tab.channels[1]["buttons"][1])          # Выключить, плата промолчит
+        wait(tab)
+        self.assertEqual(self.pill(tab, 1), "Нет ответа")
+        self.assertIn("Перечитать состояние", tab.channels[1]["detail"].get())
+        click(tab.channels[1]["buttons"][3])          # Перечитать состояние
+        wait(tab)
+        self.assertEqual(self.pill(tab, 1), "ВЫКЛ")
+
+    def test_lost_reply_on_rule_write_is_recovered_automatically(self):
+        tab = self.connect_demo(self.make())
+        click(tab.fault_btn)
+        click(tab.write_btn)
+        wait(tab)
+        self.assertEqual(self.service.board.rules[1], ("H", 65, 60))
+        self.assertNotEqual(self.pill(tab, 1), "Нет ответа")
+
+    def test_rules_from_the_rules_tab_are_split_between_board_and_pc(self):
+        rules = [{"device": "вентилятор", "action": "включить", "humidity": ">65"},
+                 {"device": "освещение", "action": "включить", "time_of_day": "вечер"},
+                 {"device": "кондиционер", "action": "включить", "temperature": ">26"}]
+        tab = self.make(rules)
+        wheres = [row[1] for row in tab.plan_table.rows]
+        self.assertEqual(wheres, ["плата, канал 1", "плата, канал 2", "только ПК"])
+        self.connect_demo(tab)
+        click(tab.upload_btn)
+        wait(tab)
+        self.assertEqual(self.service.board.rules[1], ("H", 65, 65))
+        self.assertEqual(self.service.board.rules[2], ("S", 1800, 2300))
+
+    def test_changing_the_device_of_a_channel_updates_the_plan(self):
+        rules = [{"device": "обогреватель", "action": "включить", "humidity": ">65"}]
+        tab = self.make(rules)
+        self.assertEqual(tab.plan_table.rows[0][1], "только ПК")
+        tab.channels[1]["device"].set("обогреватель")
+        tab._refresh_plan()
+        self.assertEqual(tab.plan_table.rows[0][1], "плата, канал 1")
+
+    def test_nothing_to_upload(self):
+        tab = self.connect_demo(self.make([]))
+        click(tab.upload_btn)
+        self.assertIn("Нет правил", tab.log.lines[0])
+
+    def test_serial_mode_needs_a_port(self):
+        tab = self.make()
+        tab.mode_var.set("serial")
+        click(tab.connect_btn)
+        self.assertIn("выберите COM-порт", tab.log.lines[0])
+        self.assertFalse(self.service.connected)
+
+    def test_port_failure_is_explained(self):
+        def busy(port):
+            raise OSError("access denied")
+        tab = self.make(serial_opener=busy)
+        tab.mode_var.set("serial")
+        tab.port_var.set("COM5 — Bluetooth")
+        click(tab.connect_btn)
+        wait(tab)
+        self.assertEqual(tab.status_var.get(), "Не подключено")
+        self.assertIn("порт занят", tab.log.lines[0])
+
+    def test_disconnect_clears_the_channels(self):
+        tab = self.connect_demo(self.make())
+        click(tab.disconnect_btn)
+        wait(tab)
+        self.assertEqual(tab.status_var.get(), "Не подключено")
+        self.assertEqual(self.pill(tab, 1), "—")
+        self.assertEqual(tab.write_btn.options["state"], "disabled")
+
+
 class MainIntegrationTests(UiSmokeBase):
     def test_new_tabs_are_inserted_first_and_selected(self):
         import main
         app = main.SmartHomeController.__new__(main.SmartHomeController)
+        app.rules = []
         app.root = self.root
         app.notebook = self.ttk.Notebook(self.root)
         app.create_arduino_tabs(open_source(demo=True))
         self.assertEqual([title for _, title in app.notebook.tabs],
-                         ["📟 Показания", "📈 История и журнал"])
+                         ["📟 Показания", "📈 История и журнал", "🔌 Реле"])
+        self.assertIsNotNone(app.relays_tab)
         self.assertIsNotNone(app.readings_tab)
         self.assertIsNotNone(app.history_tab)
 

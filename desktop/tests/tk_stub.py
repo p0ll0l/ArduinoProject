@@ -159,6 +159,7 @@ def install():
     for name in ("Frame", "Label", "LabelFrame", "Button", "Radiobutton", "Entry"):
         setattr(ttk, name, Widget)
     ttk.Combobox, ttk.Scrollbar, ttk.Treeview, ttk.Notebook = Combobox, Scrollbar, Treeview, Notebook
+    ttk.Spinbox = Widget
     tk.ttk = ttk
     sys.modules["tkinter"], sys.modules["tkinter.ttk"] = tk, ttk
     sys.modules["tkinter.messagebox"] = types.ModuleType("tkinter.messagebox")
