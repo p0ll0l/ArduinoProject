@@ -54,6 +54,15 @@ HOURS = 24
 ARCHIVE_HOURS = 3
 
 
+def daily_profile(measured: datetime):
+    """Базовые условия в помещении в течение суток, с пиком около 15:00."""
+    hour = measured.hour + measured.minute / 60
+    daylight = math.sin((hour - 9) / 24 * 2 * math.pi)
+    return (round(23.5 + 2.5 * daylight, 1),
+            round(50 - 10 * daylight, 1),
+            int(max(0, min(1023, 520 + 520 * daylight))))
+
+
 def generate_rows(now: datetime, *, uploaded_at=None) -> list[tuple]:
     """Строки для INSERT. now: местное время без пояса (datetime.now())."""
     now = now.replace(microsecond=0)
@@ -62,12 +71,7 @@ def generate_rows(now: datetime, *, uploaded_at=None) -> list[tuple]:
     rows = []
     for index in range(count):
         measured = now - timedelta(minutes=STEP_MINUTES * (count - 1 - index))
-        hour = measured.hour + measured.minute / 60
-        day_wave = math.sin((hour - 9) / 24 * 2 * math.pi)        # пик около 15:00
-
-        temperature = round(23.5 + 2.5 * day_wave, 1)
-        humidity = round(50 - 10 * day_wave, 1)
-        light = int(max(0, min(1023, 520 + 520 * day_wave)))
+        temperature, humidity, light = daily_profile(measured)
         co = 300 + (230 if index in (90, 91, 92) else 0) + (index % 7) * 3
 
         has_rtc = index % 40 != 17                                 # изредка нет часов
