@@ -8,8 +8,6 @@ from pathlib import Path
 import random
 import sqlite3
 from datetime import datetime, timedelta
-import threading
-import time
 
 from rules_engine import find_conflicts, rule_matches, rules_conflict
 from readings_source import open_source
@@ -34,7 +32,7 @@ class SmartHomeController:
         self.active_timers = []  # список активных таймеров
         self.active_actions = {}  # словарь активных действий: device -> действие
 
-        self.timer_lock = threading.Lock()  # блокировка для потокобезопасности
+        self.matched_timers = []
 
         self.initialize_sensors()  # инициализация датчиков
 
@@ -141,6 +139,10 @@ class SmartHomeController:
         self.timer_entry = ttk.Entry(timer_frame, textvariable=self.timer_value, width=8, state='disabled')
         self.timer_entry.pack(side='left', padx=5)
         ttk.Label(timer_frame, text="мин").pack(side='left')
+        self.restart = tk.BooleanVar(value=False)
+        self.restart_box = ttk.Checkbutton(timer_frame, text="Продлевать при каждом срабатывании",
+                                           variable=self.restart, state="disabled")
+        self.restart_box.pack(side="left", padx=6)
 
         # условия с чекбоксами
         ttk.Label(add_frame, text="Условия (отметьте нужные):").grid(row=3, column=0, columnspan=2, sticky='w', pady=10)
@@ -298,10 +300,9 @@ class SmartHomeController:
 
     def toggle_timer(self):
         """Включение/выключение поля таймера"""
-        if self.timer_enabled.get():
-            self.timer_entry.config(state='normal')
-        else:
-            self.timer_entry.config(state='disabled')
+        state = "normal" if self.timer_enabled.get() else "disabled"
+        self.timer_entry.configure(state=state)
+        self.restart_box.configure(state=state)
 
     def toggle_condition(self, condition_type):
         """Включение/выключение условий при отметке чекбокса"""
@@ -522,8 +523,8 @@ class SmartHomeController:
                   font=('Arial', 14)).pack(pady=10)
 
         # пояснение
-        ttk.Label(self.timers_frame, text="Таймеры продолжают работать независимо от изменения условий!\n"
-                                          "После активации таймер не останавливается до истечения времени.",
+        ttk.Label(self.timers_frame, text="Обычный таймер отсчитывает время от первого срабатывания. Для повтора условие должно исчезнуть и возникнуть снова.\n"
+                                          "Таймер с продлением (↻) отсчитывает время от последнего срабатывания.",
                   font=('Arial', 10), foreground='gray').pack(pady=5)
 
         # список таймеров
@@ -659,10 +660,13 @@ class SmartHomeController:
         if self.timer_enabled.get():
             try:
                 timer_minutes = int(self.timer_value.get())
-                if timer_minutes > 0:
-                    new_rule['timer'] = timer_minutes
+                if timer_minutes <= 0 or timer_minutes >= (datetime.max - datetime.now()).days * 1440:
+                    raise ValueError
+                new_rule['timer'] = timer_minutes
+                if self.restart.get():
+                    new_rule['restart'] = True
             except ValueError:
-                messagebox.showerror("Ошибка", "Введите корректное значение таймера")
+                messagebox.showerror("Ошибка", "Введите положительное целое число минут в пределах календаря")
                 return
 
         # добавляем только отмеченные условия
@@ -720,7 +724,8 @@ class SmartHomeController:
         self.toggle_condition_widgets('light', False)
         self.time_combo.config(state='disabled')
         self.motion_combo.config(state='disabled')
-        self.timer_entry.config(state='disabled')
+        self.restart.set(False)
+        self.toggle_timer()
 
     def rules_equal(self, rule1, rule2):
         """Проверка на полное совпадение правил"""
@@ -750,6 +755,8 @@ class SmartHomeController:
         condition_str = ", ".join(conditions) if conditions else "всегда"
         timer_str = f" (таймер: {rule['timer']} мин)" if 'timer' in rule else ""
 
+        if rule.get('restart'):
+            timer_str += " с продлением"
         return f"{rule['device']} ({condition_str}) → {rule['action']}{timer_str}"
 
     def delete_selected_rule(self):
@@ -769,86 +776,54 @@ class SmartHomeController:
             self.add_log_entry(f"Удалено правило: {self.rule_to_string(removed_rule)}")
 
     def check_rules(self):
-        """Проверка всех правил"""
+        """Один таймер на устройство. Обычное правило срабатывает на переходе условия."""
+        self.check_expired_timers()
         actions = []
-
+        matched = []
         for rule in self.rules:
-            conditions_met = rule_matches(rule, self.sensors, self.time_of_day)
-
-            if conditions_met:
-                action = f"{rule['action']} {rule['device']}"
-                actions.append(action)
-
-                # обновляем активные действия
-                self.active_actions[rule['device']] = rule['action']
-
-                self.add_log_entry(f"🟢 Выполнено: {action}")
-
-                # если есть таймер, запускаем его
-                if 'timer' in rule and rule['timer'] > 0:
-                    self.start_timer(rule)
-
+            if not rule_matches(rule, self.sensors, self.time_of_day):
+                continue
+            device = rule['device']
+            active = next((t for t in self.active_timers if t['device'] == device), None)
+            if rule.get('timer', 0) > 0:
+                matched.append(rule)
+                if active and active['rule'] is rule:
+                    if rule.get('restart'):
+                        active['end_time'] = datetime.now() + timedelta(minutes=rule['timer'])
+                    continue
+                if any(old is rule for old in self.matched_timers):
+                    continue
+                if active and active['action'] == rule['action']:
+                    continue
+            if active:
+                self.active_timers.remove(active)
+            action = f"{rule['action']} {device}"
+            actions.append(action)
+            self.active_actions[device] = rule['action']
+            self.add_log_entry(f"🟢 Выполнено: {action}")
+            if rule.get('timer', 0) > 0:
+                self.active_timers.append({
+                    'rule': rule, 'device': device, 'action': rule['action'],
+                    'end_time': datetime.now() + timedelta(minutes=rule['timer']),
+                    'duration': rule['timer']
+                })
+                self.add_log_entry(f"⏱️ Запущен таймер: {device} на {rule['timer']} минут")
+        self.matched_timers = matched
         return actions
 
-    def start_timer(self, rule):
-        """Запуск таймера для правила"""
-        with self.timer_lock:
-            # проверяем нет ли уже активного таймера для этого устройства
-            for timer in self.active_timers:
-                if timer['device'] == rule['device']:
-                    # обновляем существующий таймер
-                    timer['end_time'] = datetime.now() + timedelta(minutes=rule['timer'])
-                    timer['action'] = rule['action']
-                    timer['duration'] = rule['timer']
-                    self.add_log_entry(f"⏱️ Обновлён таймер: {rule['device']} будет "
-                                       f"{'включен' if rule['action'] == 'включить' else 'выключен'} "
-                                       f"ещё {rule['timer']} минут")
-                    self.root.after(0, self.update_timers_display)
-                    return
-
-            # создаём новый таймер
-            timer = {
-                'device': rule['device'],
-                'action': rule['action'],
-                'end_time': datetime.now() + timedelta(minutes=rule['timer']),
-                'duration': rule['timer']
-            }
-            self.active_timers.append(timer)
-            self.add_log_entry(f"⏱️ Запущен таймер: {rule['device']} {rule['action']} на {rule['timer']} минут")
-            self.root.after(0, self.update_timers_display)
-
     def start_timer_checker(self):
-        """Запуск проверки истекших таймеров"""
-        self.timer_thread = threading.Thread(target=self.timer_checker_loop, daemon=True)
-        self.timer_thread.start()
-
-    def timer_checker_loop(self):
-        """Цикл проверки таймеров"""
-        while True:
-            time.sleep(1)  # Проверяем каждую секунду для точности
-            self.check_expired_timers()
-            # Обновляем отображение таймеров
-            self.root.after(0, self.update_timers_display)
+        self.check_expired_timers()
+        self.update_timers_display()
+        self.root.after(1000, self.start_timer_checker)
 
     def check_expired_timers(self):
-        """Проверка истекших таймеров"""
-        with self.timer_lock:
-            current_time = datetime.now()
-            expired_timers = []
-
-            for timer in self.active_timers:
-                if current_time >= timer['end_time']:
-                    expired_timers.append(timer)
-
-            for timer in expired_timers:
+        now = datetime.now()
+        for timer in self.active_timers.copy():
+            if now >= timer['end_time']:
                 self.active_timers.remove(timer)
-                # Выполняем обратное действие
-                reverse_action = "выключить" if timer['action'] == "включить" else "включить"
-
-                # Обновляем статус устройства
-                self.active_actions[timer['device']] = reverse_action
-
-                self.add_log_entry(f"⏰ Таймер истёк: {timer['device']} {reverse_action}")
+                reverse = "выключить" if timer['action'] == "включить" else "включить"
+                self.active_actions[timer['device']] = reverse
+                self.add_log_entry(f"⏰ Таймер истёк: {timer['device']} {reverse}")
 
     def update_timers_display(self):
         """Обновление отображения таймеров"""
@@ -857,67 +832,62 @@ class SmartHomeController:
 
         self.timers_text.delete('1.0', 'end')
 
-        with self.timer_lock:
-            if not self.active_timers:
-                self.timers_text.insert('end', "Нет активных таймеров\n")
-            else:
-                current_time = datetime.now()
-                for timer in self.active_timers:
-                    remaining = timer['end_time'] - current_time
-                    total_seconds = int(remaining.total_seconds())
+        if not self.active_timers:
+            self.timers_text.insert('end', "Нет активных таймеров\n")
+        else:
+            current_time = datetime.now()
+            for timer in self.active_timers:
+                remaining = timer['end_time'] - current_time
+                total_seconds = int(remaining.total_seconds())
 
-                    if total_seconds > 0:
-                        minutes = total_seconds // 60
-                        seconds = total_seconds % 60
+                if total_seconds > 0:
+                    minutes = total_seconds // 60
+                    seconds = total_seconds % 60
 
-                        # создаём визуальный индикатор прогресса
-                        total_duration = timer['duration'] * 60
-                        progress = min(100, max(0, int((total_duration - total_seconds) / total_duration * 100)))
+                    # создаём визуальный индикатор прогресса
+                    total_duration = timer['duration'] * 60
+                    progress = min(100, max(0, int((total_duration - total_seconds) / total_duration * 100)))
 
-                        progress_bar = "█" * (progress // 10) + "░" * (10 - progress // 10)
+                    progress_bar = "█" * (progress // 10) + "░" * (10 - progress // 10)
 
-                        timer_str = (f"Устройство: {timer['device']}\n"
-                                     f"Действие: {timer['action']}\n"
-                                     f"Осталось: {minutes:02d}:{seconds:02d}\n"
-                                     f"Прогресс: [{progress_bar}] {progress}%\n"
-                                     f"{'=' * 40}\n")
-                        self.timers_text.insert('end', timer_str)
+                    timer_str = (f"Устройство: {timer['device']}\n"
+                                 f"Действие: {timer['action']}\n"
+                                 f"Осталось: {minutes:02d}:{seconds:02d}\n"
+                                 f"Прогресс: [{progress_bar}] {progress}%\n"
+                                 f"{'=' * 40}\n")
+                    self.timers_text.insert('end', timer_str)
 
     def start_simulation(self):
         """Запуск симуляции датчиков"""
         self.simulation_active = True
-        self.simulation_thread = threading.Thread(target=self.simulation_loop, daemon=True)
-        self.simulation_thread.start()
+        self.simulation_loop()
 
     def simulation_loop(self):
-        """Цикл симуляции"""
-        while self.simulation_active:
-            # Обновляем показания датчиков
-            self.sensors['temperature'] += random.uniform(-0.5, 0.5)
-            self.sensors['temperature'] = round(max(15, min(35, self.sensors['temperature'])), 1)
+        # Обновляем показания датчиков
+        self.sensors['temperature'] += random.uniform(-0.5, 0.5)
+        self.sensors['temperature'] = round(max(15, min(35, self.sensors['temperature'])), 1)
 
-            self.sensors['humidity'] += random.uniform(-3, 3)
-            self.sensors['humidity'] = round(max(20, min(90, self.sensors['humidity'])), 1)
+        self.sensors['humidity'] += random.uniform(-3, 3)
+        self.sensors['humidity'] = round(max(20, min(90, self.sensors['humidity'])), 1)
 
-            self.sensors['light'] += random.randint(-10, 10)
-            self.sensors['light'] = max(0, min(100, self.sensors['light']))
+        self.sensors['light'] += random.randint(-10, 10)
+        self.sensors['light'] = max(0, min(100, self.sensors['light']))
 
-            if random.random() < 0.2:
-                self.sensors['motion'] = random.choice([True, False])
+        if random.random() < 0.2:
+            self.sensors['motion'] = random.choice([True, False])
 
-            self.time_of_day = self.get_time_of_day()
+        self.time_of_day = self.get_time_of_day()
 
-            # проверяем правила
-            self.check_rules()
+        # проверяем правила
+        self.check_rules()
 
-            # обновляем отображение
-            self.root.after(0, self.update_sensor_display)
-
-            time.sleep(3)
+        self.update_sensor_display()
+        self.simulation_job = self.root.after(3000, self.simulation_loop)
 
     def toggle_simulation(self):
         """Включение/выключение симуляции"""
         if self.simulation_active:
+            self.root.after_cancel(self.simulation_job)
             self.simulation_active = False
             self.sim_button.config(text="▶️ Запустить симуляцию")
             self.add_log_entry("⏸️ Симуляция остановлена")
@@ -1003,6 +973,8 @@ class SmartHomeController:
             condition_str = ", ".join(conditions) if conditions else "Всегда"
             timer_str = f"{rule['timer']} мин" if 'timer' in rule else "Нет"
 
+            if rule.get('restart'):
+                timer_str += " ↻"
             self.rules_tree.insert('', 'end',
                                    values=(i + 1, rule['device'], condition_str, rule['action'], timer_str))
 
