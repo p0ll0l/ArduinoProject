@@ -26,7 +26,6 @@ jobs:
           --health-retries 12
     env:
       PGHOST: 127.0.0.1
-      PGPORT: ${{ job.services.postgres.ports[5432] }}
       PGUSER: test_user
       PGPASSWORD: test_password
       PGDATABASE: arduino_test_db
@@ -38,6 +37,8 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install -r requirements-test.txt
       - name: Prepare PostgreSQL test database
+        env:
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
         run: |
           for file in db/migrations/*.sql; do
             psql -X -v ON_ERROR_STOP=1 -f "$file" || exit 1
