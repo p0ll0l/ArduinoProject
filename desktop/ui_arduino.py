@@ -161,10 +161,12 @@ class ReadingsTab:
             reading = self.source.latest()
             last_received = self.source.last_received_at()
         except Exception as error:   # база занята, пропала, нет таблицы
+            self.read_error = True
             self._add_alerts(self.link.check(time.time()))
             self.link_var.set(f"Ошибка чтения данных: {error}")
             self.link_label.configure(foreground=COLORS["lost"])
         else:
+            self.read_error = False
             self._show(reading, last_received)
         self._after_id = self.root.after(self.REFRESH_MS, self._tick)
 
@@ -291,8 +293,8 @@ class HistoryTab:
 
     def _fill_table(self, rows):
         self.table.delete(*self.table.get_children())
-        for r in reversed(rows[-self.TABLE_ROWS:]):
-            self.table.insert("", "end", values=(
+        for index, r in enumerate(reversed(rows[-self.TABLE_ROWS:])):
+            self.table.insert("", "end", tags=("odd",) if index % 2 else (), values=(
                 f"{r.time:%d.%m %H:%M:%S}",
                 pr.MISSING if r.temperature is None else pr.format_number(r.temperature),
                 pr.MISSING if r.humidity is None else pr.format_number(r.humidity),
