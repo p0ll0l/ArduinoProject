@@ -5,6 +5,7 @@ on:
     types: [opened, reopened, synchronize, ready_for_review]
 
 permissions:
+  contents: read
   pull-requests: read
   issues: read
 
@@ -46,6 +47,21 @@ jobs:
                   break
           if len(commits) != pull["commits"]:
               raise SystemExit("GitHub вернул неполный список коммитов. Обновите PR или разделите его.")
+
+          # A develop synchronization also contains commits already integrated into main.
+          # Keep the issue-reference check for every commit that is new to main.
+          if pull["base"]["ref"] == "develop":
+              branch_commits = []
+              for page in range(1, 4):
+                  comparison = get(f'/compare/main...{pull["head"]["sha"]}?per_page=100&page={page}')
+                  batch = comparison["commits"]
+                  branch_commits.extend(batch)
+                  if len(batch) < 100:
+                      break
+              if len(branch_commits) != comparison["total_commits"]:
+                  raise SystemExit("GitHub вернул неполный список новых коммитов относительно main.")
+              new_shas = {item["sha"] for item in branch_commits}
+              commits = [item for item in commits if item["sha"] in new_shas]
 
           issue_cache = {}
           failures = []
