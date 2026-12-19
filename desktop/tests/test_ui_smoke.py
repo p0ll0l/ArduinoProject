@@ -18,11 +18,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import tk_stub  # noqa: E402
 from readings_service import Reading  # noqa: E402
-from readings_source import SourceInfo, open_source  # noqa: E402
+from readings_source import DemoSource, SourceInfo, open_source  # noqa: E402
 
 
-def reading(temperature=23.4, humidity=48.2, light=620, co=310, from_rtc=True, minutes_ago=0):
-    when = datetime.now().replace(microsecond=0) - timedelta(minutes=minutes_ago)
+def reading(temperature=23.4, humidity=48.2, light=620, co=310, from_rtc=True, minutes_ago=0, now=None):
+    when = (now or datetime.now()).replace(microsecond=0) - timedelta(minutes=minutes_ago)
     return Reading("d", "1-1", when, from_rtc, when.astimezone(timezone.utc),
                    temperature, humidity, light, co)
 
@@ -171,11 +171,18 @@ class ReadingsTabTests(UiSmokeBase):
 
 
 class HistoryTabTests(UiSmokeBase):
+    def setUp(self):
+        super().setUp()
+        self.now = datetime(2026, 12, 16, 12, 0)
+        clock = patch.object(self.ui, "datetime", wraps=datetime)
+        clock.start().now.return_value = self.now
+        self.addCleanup(clock.stop)
+
     def tab(self, source):
         return self.ui.HistoryTab(self.root, self.parent, source)
 
     def test_demo_day_draws_chart_table_and_summary(self):
-        tab = self.tab(open_source(demo=True).source)
+        tab = self.tab(DemoSource(now_func=lambda: self.now))
         kinds = [item[0] for item in tab.canvas.items]
         self.assertIn("line", kinds)
         self.assertGreater(len(tab.table.rows), 10)
@@ -183,13 +190,14 @@ class HistoryTabTests(UiSmokeBase):
         self.assertIn("Календарные сутки", tab.label_var.get())
 
     def test_newest_row_first_and_na_shown(self):
-        rows = [reading(minutes_ago=30, temperature=None, humidity=None), reading(minutes_ago=10)]
+        rows = [reading(minutes_ago=30, temperature=None, humidity=None, now=self.now),
+                reading(minutes_ago=10, now=self.now)]
         tab = self.tab(FixedSource(history=rows))
         self.assertEqual(tab.table.rows[0][1], "23,4")
         self.assertEqual(tab.table.rows[1][1], "н/д")
 
     def test_switching_period_reloads(self):
-        tab = self.tab(open_source(demo=True).source)
+        tab = self.tab(DemoSource(now_func=lambda: self.now))
         for kind in ("week", "hour", "day"):
             tab.period.set(kind)
             tab.reload()
@@ -206,7 +214,7 @@ class HistoryTabTests(UiSmokeBase):
         self.assertIn("Ошибка чтения данных: connection lost", tab.stats_var.get())
 
     def test_redraw_on_resize_and_periodic_reload(self):
-        tab = self.tab(open_source(demo=True).source)
+        tab = self.tab(DemoSource(now_func=lambda: self.now))
         tab.canvas._bindings["<Configure>"](None)
         self.root.run_after()
         self.assertTrue(tab.canvas.items)
