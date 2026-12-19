@@ -177,7 +177,7 @@ class History(context: Context, database: String = "climate.db") :
     internal fun latest(roomId: Long): Reading? =
         readableDatabase
             .rawQuery(
-                "SELECT at,t,h,light,co FROM arduino_samples WHERE room_id=? ORDER BY at DESC, rowid DESC LIMIT 1",
+                "SELECT at,t,h,light,co,payload FROM arduino_samples WHERE room_id=? ORDER BY at DESC, rowid DESC LIMIT 1",
                 arrayOf(roomId.toString()),
             )
             .use { rows ->
@@ -188,6 +188,7 @@ class History(context: Context, database: String = "climate.db") :
                     if (rows.isNull(2)) null else rows.getDouble(2),
                     rows.getInt(3),
                     rows.getInt(4),
+                    hasDeviceTime = !rows.getString(5).endsWith(";DT:NO_RTC"),
                 )
             }
 
