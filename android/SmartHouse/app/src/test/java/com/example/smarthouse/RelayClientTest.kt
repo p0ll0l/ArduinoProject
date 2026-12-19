@@ -60,6 +60,40 @@ class RelayClientTest {
     }
 
     @Test
+    fun confirmsActiveLevelAfterReadingItBackWithoutRepeatingTheWrite() {
+        val commands = mutableListOf<String>()
+        lateinit var client: RelayClient
+        client = RelayClient({ command ->
+            commands.add(command)
+            if (command.endsWith(":2:G\n")) {
+                val id = command.split(':')[1]
+                client.accept(checkNotNull(RelayReply.parse("RELAY:$id:2:0:O:X:0:0:1")))
+            }
+        }, timeoutMs = 30)
+
+        assertEquals(
+            RelayChange.Confirmed(RelayState(2, false, "O", RelayRule(RelayRuleType.NONE, 0, 0), "1")),
+            client.change(2, "P:1"),
+        )
+        assertEquals(listOf("2:P:1\n", "2:G\n"), commands.map { it.split(':', limit = 3)[2] })
+    }
+
+    @Test
+    fun doesNotConfirmAnActiveLevelThatDiffersFromTheRequest() {
+        lateinit var client: RelayClient
+        client = RelayClient({ command ->
+            val id = command.split(':')[1]
+            assertTrue(command.endsWith(":1:P:0\n"))
+            client.accept(checkNotNull(RelayReply.parse("RELAY:$id:1:0:A:X:0:0:?")))
+        })
+
+        assertEquals(
+            RelayChange.Uncertain(RelayState(1, false, "A", RelayRule(RelayRuleType.NONE, 0, 0), "?")),
+            client.change(1, "P:0"),
+        )
+    }
+
+    @Test
     fun reportsFirmwareRejectionAndAllowsAnotherCommand() {
         lateinit var client: RelayClient
         client = RelayClient({ command ->

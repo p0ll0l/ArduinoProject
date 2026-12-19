@@ -26,16 +26,39 @@ private fun clockTime(value: Int): String =
     (value / 100).toString().padStart(2, '0') + ":" + (value % 100).toString().padStart(2, '0')
 
 internal fun showRelayControls(activity: Activity, ui: ScreenKit, state: RelayState, send: (String) -> Unit) {
-    val actions = listOf("Включить по таймеру", "Выключить", "Включить автоматику", "Изменить правило")
+    val pin = if (state.channel == 1) "D6" else "D7"
+    val needsLevel = state.activeLevel == "?"
+    val firstAction = if (needsLevel) "Настроить активный уровень" else "Включить по таймеру"
+    val actions = arrayOf(firstAction, "Выключить", "Включить автоматику", "Изменить правило")
     AlertDialog.Builder(activity)
-        .setTitle("Реле ${state.channel}")
-        .setItems(actions.toTypedArray()) { _, index ->
+        .setTitle("Реле ${state.channel} · $pin")
+        .setItems(actions) { _, index ->
             when (index) {
-                0 -> manualDuration(activity, ui, send)
+                0 -> if (needsLevel) chooseActiveLevel(activity, pin, send) else manualDuration(activity, ui, send)
                 1 -> send("O")
                 2 -> send("A")
                 3 -> chooseRule(activity, ui, state.rule, send)
             }
+        }
+        .setNegativeButton("Отмена", null)
+        .show()
+}
+
+private fun chooseActiveLevel(activity: Activity, pin: String, send: (String) -> Unit) {
+    val levels = listOf("0" to "LOW · включение низким уровнем", "1" to "HIGH · включение высоким уровнем")
+    AlertDialog.Builder(activity)
+        .setTitle("Активный уровень · $pin")
+        .setItems(levels.map { it.second }.toTypedArray()) { _, index ->
+            val (level, label) = levels[index]
+            AlertDialog.Builder(activity)
+                .setTitle(label)
+                .setMessage(
+                    "Сверь уровень с маркировкой модуля и отключи нагрузку. " +
+                        "После сохранения Arduino может сразу применить сохранённое правило."
+                )
+                .setPositiveButton("Сохранить") { _, _ -> send("P:$level") }
+                .setNegativeButton("Отмена", null)
+                .show()
         }
         .setNegativeButton("Отмена", null)
         .show()

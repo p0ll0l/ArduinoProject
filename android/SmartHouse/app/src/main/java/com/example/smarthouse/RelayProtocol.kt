@@ -97,17 +97,20 @@ internal class RelayClient(
     fun read(channel: Int): RelayState? = (exchange(channel, "G") as? RelayReply.Status)?.state
 
     fun change(channel: Int, command: String): RelayChange {
-        val writesRule = command.startsWith("S:")
-        fun matchesRule(state: RelayState) = state.mode == "A" && state.rule.command() == command
+        val settingMatches: ((RelayState) -> Boolean)? = when (command.substringBefore(':')) {
+            "S" -> { state -> state.mode == "A" && state.rule.command() == command }
+            "P" -> { state -> state.activeLevel == command.substringAfter(':') }
+            else -> null
+        }
         return when (val reply = exchange(channel, command)) {
             is RelayReply.Status ->
-                if (!writesRule || matchesRule(reply.state)) RelayChange.Confirmed(reply.state)
+                if (settingMatches == null || settingMatches(reply.state)) RelayChange.Confirmed(reply.state)
                 else RelayChange.Uncertain(reply.state)
             is RelayReply.Error -> RelayChange.Rejected(reply.code)
             null -> {
                 // Re-read the board without sending a second write (which could restart a timer).
                 val current = read(channel)
-                if (writesRule && current != null && matchesRule(current)) RelayChange.Confirmed(current)
+                if (current != null && settingMatches?.invoke(current) == true) RelayChange.Confirmed(current)
                 else RelayChange.Uncertain(current)
             }
         }
