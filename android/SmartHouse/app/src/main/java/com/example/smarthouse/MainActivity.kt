@@ -1297,7 +1297,7 @@ class MainActivity : Activity() {
             val channels = (1..2).map { channel ->
                 panel.gap(10)
                 val status = label("Ожидаем состояние от Arduino", 13f, muted)
-                panel.put(label("Реле $channel", 14f, ink, true))
+                panel.put(label("Реле $channel · ${relayPin(channel)}", 14f, ink, true))
                 panel.put(status)
                 panel.gap(5)
                 val control = action("Управлять реле $channel", sage, pine) {

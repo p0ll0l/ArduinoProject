@@ -5,6 +5,8 @@ import android.app.AlertDialog
 import android.text.InputType
 import android.widget.EditText
 
+internal fun relayPin(channel: Int): String = if (channel == 1) "D6" else "D7"
+
 internal fun RelayState.description(): String {
     val output = if (enabled) "выход включён" else "выход выключен"
     val modeLabel = when (mode) {
@@ -18,7 +20,11 @@ internal fun RelayState.description(): String {
         RelayRuleType.HUMIDITY -> "${rule.type.label} · вкл. ${rule.on}%, выкл. ${rule.off}%"
         else -> "${rule.type.label} · вкл. ${rule.on}, выкл. ${rule.off} отсч. АЦП"
     }
-    val status = if (activeLevel == "?") "Активный уровень не настроен" else "$modeLabel · $output"
+    val status = when (activeLevel) {
+        "0" -> "$modeLabel · $output\nАктивный уровень LOW"
+        "1" -> "$modeLabel · $output\nАктивный уровень HIGH"
+        else -> "Активный уровень не настроен"
+    }
     return "$status\n$ruleLabel"
 }
 
@@ -26,7 +32,7 @@ private fun clockTime(value: Int): String =
     (value / 100).toString().padStart(2, '0') + ":" + (value % 100).toString().padStart(2, '0')
 
 internal fun showRelayControls(activity: Activity, ui: ScreenKit, state: RelayState, send: (String) -> Unit) {
-    val pin = if (state.channel == 1) "D6" else "D7"
+    val pin = relayPin(state.channel)
     val needsLevel = state.activeLevel == "?"
     val firstAction = if (needsLevel) "Настроить активный уровень" else "Включить по таймеру"
     val actions = arrayOf(firstAction, "Выключить", "Включить автоматику", "Изменить правило")
