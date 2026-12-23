@@ -79,16 +79,39 @@ void Outbox::removeDrained(Journal& journal, SdFile& file) {
   journal.scan = false;
 }
 
-bool Outbox::readNext(Journal& journal, char* record) {
+bool Outbox::snapshot(Journal& journal) {
+  journal.position = 0;
+  SdFile file;
+  journal.scan = file.open(&root, journal.name, O_READ);
+  journal.snapshotEnd = journal.scan ? file.fileSize() : 0;
+  if (!journal.scan || file.close()) return true;
+  fail();
+  return false;
+}
+
+bool Outbox::beginReplay(uint32_t now) {
+  return mount(now) && snapshot(replayLegacy) && snapshot(replayPending);
+}
+
+Outbox::Replay Outbox::nextReplay(char* record) {
+  Journal& journal = replayLegacy.scan ? replayLegacy : replayPending;
+  if (mounted && readNext(journal, record, true)) return Replay::record;
+  if (!mounted) return Replay::error;
+  return (replayLegacy.scan || replayPending.scan) ? Replay::pending : Replay::done;
+}
+
+bool Outbox::readNext(Journal& journal, char* record, bool replay) {
   if (!journal.scan) return false;
   SdFile file;
   // A missing file is the usual empty-queue state.
   if (!file.open(&root, journal.name, O_READ)) {
     journal.scan = false;
+    if (replay) fail();
     return false;
   }
 
-  if (!file.seekSet(journal.position)) {
+  const uint32_t limit = replay ? journal.snapshotEnd : file.fileSize();
+  if (file.fileSize() < limit || !file.seekSet(journal.position)) {
     file.close();
     fail();
     return false;
@@ -96,26 +119,31 @@ bool Outbox::readNext(Journal& journal, char* record) {
 
   // Yield periodically when scanning a long confirmed prefix after a reboot.
   for (uint8_t scanned = 0; scanned < 12; ++scanned) {
-    if (file.curPosition() == file.fileSize()) {
-      removeDrained(journal, file);
+    if (file.curPosition() == limit) {
+      if (replay) {
+        journal.scan = false;
+        if (!file.close()) fail();
+      } else {
+        removeDrained(journal, file);
+      }
       return false;
     }
     const uint32_t start = file.curPosition();
     const int marker = file.read();
-    if (marker != delivered && marker != (&journal == &legacy ? 'T' : pendingMarker)) {
+    if (marker != delivered && marker != (journal.legacyFormat ? 'T' : pendingMarker)) {
       file.close();
       fail();
       return false;
     }
 
     uint8_t length = 0;
-    if (&journal == &legacy && marker != delivered) {
+    if (journal.legacyFormat && marker != delivered) {
       length = snprintf_P(record, lineSize, PSTR("legacy-%lu;T"), static_cast<unsigned long>(start));
     }
 
     int value = 0;
     bool tooLong = false;
-    while (file.curPosition() < file.fileSize()) {
+    while (file.curPosition() < limit) {
       value = file.read();
       if (value < 0 || value == '\n') break;
       if (marker == delivered || value == '\r') continue;
@@ -128,7 +156,12 @@ bool Outbox::readNext(Journal& journal, char* record) {
     const uint32_t end = file.curPosition();
     if (value != '\n') {
       // A truncated final row can only be an uncompleted SD append.
-      if (end == file.fileSize() && value >= 0 && !tooLong &&
+      if (replay && end == limit && value >= 0 && !tooLong) {
+        journal.scan = false;
+        if (!file.close()) fail();
+        return false;
+      }
+      if (!replay && end == limit && value >= 0 && !tooLong &&
           file.close() && file.open(&root, journal.name, O_WRITE)) {
         const bool truncated = file.truncate(start);
         if (truncated) {
@@ -151,8 +184,12 @@ bool Outbox::readNext(Journal& journal, char* record) {
       fail();
       return false;
     }
-    offered = &journal;
-    offeredEnd = end;
+    if (replay) {
+      journal.position = end;
+    } else {
+      offered = &journal;
+      offeredEnd = end;
+    }
     return true;
   }
   if (!file.close()) fail();

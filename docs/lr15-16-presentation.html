@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Умный дом — итоговая презентация ЛР 15–16</title>
+<style>
+:root{--ink:#172a27;--muted:#60716c;--paper:#f5f2e9;--card:#fffdf7;--green:#1f5547;--mint:#cce4d4;--gold:#dda94c;--red:#a95043;--line:#d9ded5;--shadow:0 22px 60px #102e2520}
+*{box-sizing:border-box}body{margin:0;background:#e8ebe4;color:var(--ink);font:20px/1.45 "Segoe UI",Aptos,Arial,sans-serif}.deck{min-height:100vh;display:grid;place-items:center;padding:24px}.slide{display:none;position:relative;width:min(1280px,96vw);min-height:min(720px,88vh);padding:62px 76px 74px;background:var(--paper);border-radius:24px;box-shadow:var(--shadow);overflow:hidden}.slide.active{display:flex;flex-direction:column}.slide:before{content:"";position:absolute;inset:0 auto 0 0;width:10px;background:var(--green)}.cover{background:var(--green);color:#f7f5eb}.cover:before{background:var(--gold)}.eyebrow{font-size:14px;text-transform:uppercase;letter-spacing:.16em;color:var(--muted);font-weight:700}.cover .eyebrow{color:#c6dccd}.title{font-family:Georgia,"Times New Roman",serif;font-size:clamp(38px,5vw,68px);line-height:1.04;letter-spacing:-.03em;margin:12px 0 22px;max-width:980px}.cover .title{max-width:800px}.subtitle{font-size:23px;color:var(--muted);max-width:850px}.cover .subtitle{color:#e2ebdf}.accent{color:var(--gold)}h2{font:700 clamp(32px,3.8vw,48px)/1.08 Georgia,"Times New Roman",serif;margin:8px 0 22px;letter-spacing:-.02em}h3{margin:0 0 8px;font-size:21px}.grid{display:grid;gap:16px}.cols2{grid-template-columns:repeat(2,minmax(0,1fr))}.cols3{grid-template-columns:repeat(3,minmax(0,1fr))}.cols4{grid-template-columns:repeat(4,minmax(0,1fr))}.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px 22px}.card p{margin:7px 0 0;color:var(--muted);font-size:17px}.tag{display:inline-flex;align-items:center;gap:8px;border-radius:999px;background:var(--mint);color:var(--green);font-size:14px;font-weight:700;padding:7px 12px}.tag.warn{background:#f4dfbb;color:#72501b}.tag.stop{background:#f0d7d1;color:#823d33}.metric{font:700 clamp(36px,4vw,56px)/1 Georgia,serif;color:var(--green)}.metric-label{font-size:15px;color:var(--muted);margin-top:8px}.big-stat{padding:24px;background:var(--card);border-radius:18px;border:1px solid var(--line)}.bar-list{display:grid;gap:13px;margin-top:8px}.bar-row{display:grid;grid-template-columns:96px 1fr 42px;gap:12px;align-items:center;font-size:15px;color:var(--muted)}.track{height:13px;background:#dfe4dc;border-radius:99px;overflow:hidden}.fill{height:100%;background:var(--green);border-radius:99px}.flow{display:flex;align-items:stretch;gap:10px;margin:26px 0}.node{flex:1;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;text-align:center}.arrow{display:grid;place-items:center;color:var(--gold);font-size:28px;font-weight:800}.timeline{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:24px 0}.timeline .step{border-top:5px solid var(--green);padding:12px;background:var(--card);border-radius:0 0 12px 12px}.timeline .step:nth-child(2){border-color:#538c70}.timeline .step:nth-child(3){border-color:var(--gold)}.timeline .step:nth-child(4){border-color:var(--red)}ul{padding-left:22px;margin:10px 0}li{margin:7px 0}.small{font-size:15px;color:var(--muted)}.callout{border-left:4px solid var(--gold);background:#f8eaca;padding:16px 18px;border-radius:0 12px 12px 0;margin-top:16px;font-size:17px}.speaker{position:absolute;right:32px;bottom:22px;font-size:14px;font-weight:700;color:var(--muted)}.cover .speaker{color:#c6dccd}.folio{position:absolute;left:34px;bottom:22px;font-size:13px;color:var(--muted)}.cover .folio{color:#c6dccd}.controls{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;background:#183c34;color:white;padding:8px 12px;border-radius:999px;box-shadow:0 8px 25px #102e2530;z-index:5}.controls button{border:0;background:#2c6253;color:white;border-radius:999px;padding:8px 15px;font:700 15px inherit;cursor:pointer}.controls button:hover{background:#43806b}.controls button:focus-visible{outline:3px solid var(--gold)}#count{min-width:55px;text-align:center;font-size:14px}.link{color:var(--green);font-weight:700;text-decoration-thickness:1px;text-underline-offset:3px}.cover .link{color:#e6c472}.pillrow{display:flex;flex-wrap:wrap;gap:10px;margin-top:15px}.risk{border-top:5px solid var(--red)}.risk.medium{border-color:var(--gold)}.owner{font-size:14px;color:var(--muted);font-weight:700}.footnote{margin-top:auto;padding-top:20px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+@media(max-width:750px){body{font-size:17px}.deck{padding:8px}.slide{width:100%;min-height:88vh;padding:38px 28px 68px;border-radius:16px}.cols2,.cols3,.cols4{grid-template-columns:1fr}.flow{flex-direction:column}.arrow{transform:rotate(90deg)}.timeline{grid-template-columns:repeat(2,1fr)}.bar-row{grid-template-columns:78px 1fr 30px}.speaker{right:18px;bottom:16px}.folio{left:18px;bottom:16px}}
+@media print{body{background:white}.deck{display:block;padding:0}.slide,.slide.active{display:flex!important;width:100%;height:100vh;min-height:100vh;box-shadow:none;border-radius:0;page-break-after:always;break-after:page}.controls{display:none}@page{size:landscape;margin:0}}
+</style>
+</head>
+<body>
+<main class="deck" aria-live="polite">
+<section class="slide cover active" aria-label="Слайд 1">
+<div class="eyebrow">ЛР №15–16 · Итоги проекта · 15 декабря 2026</div>
+<h1 class="title">Умный дом:<br><span class="accent">план → факт → выпуск</span></h1>
+<p class="subtitle">Arduino Nano · локальная история · приложение Android · настольный приёмник</p>
+<div class="pillrow"><span class="tag">GitHub Projects</span><span class="tag">ВПР43</span><span class="tag warn">Плановый финиш: 16 декабря</span></div>
+<p style="margin-top:42px">Итоговый срез проекта и готовность к защите</p>
+<div class="speaker">Спикер: @lisataranets</div><div class="folio">01 / 10</div>
+</section>
+<section class="slide" aria-label="Слайд 2">
+<div class="eyebrow">План и зависимости</div><h2>Все открытые работы получили срок 16 декабря</h2>
+<div class="grid cols3">
+<div class="big-stat"><div class="metric">138</div><div class="metric-label">карточек в Projects</div></div>
+<div class="big-stat"><div class="metric">51</div><div class="metric-label">открытая карточка, срок окончания 16.12</div></div>
+<div class="big-stat"><div class="metric">0</div><div class="metric-label">дат после 16.12 и пропущенных дат</div></div>
+</div>
+<div class="timeline"><div class="step"><b>Датчики</b><div class="small">Nano · SD · DS3231</div></div><div class="step"><b>Передача</b><div class="small">Bluetooth SPP · ACK</div></div><div class="step"><b>Приложения</b><div class="small">ПК · Android · история</div></div><div class="step"><b>Проверка</b><div class="small">стенд · регрессия · UAT</div></div></div>
+<div class="callout">Сдвиг срока — это изменение плана. Статус «Готово» ставится по подтверждённому результату, а не по календарю.</div>
+<p class="small"><a class="link" href="https://github.com/users/p0ll0l/projects/1" target="_blank" rel="noreferrer">Открыть диаграмму Ганта и Kanban в GitHub Projects ↗</a></p>
+<div class="speaker">Спикер: @lisataranets</div><div class="folio">02 / 10</div>
+</section>
+<section class="slide" aria-label="Слайд 3">
+<div class="eyebrow">Фактический результат</div><h2>Данные проходят от платы к локальной истории</h2>
+<div class="flow"><div class="node"><h3>Arduino Nano</h3><span class="small">датчики + очередь microSD</span></div><div class="arrow">→</div><div class="node"><h3>Bluetooth SPP</h3><span class="small">DATA / ACK · один клиент</span></div><div class="arrow">→</div><div class="node"><h3>ПК или Android</h3><span class="small">приём и локальный экран</span></div><div class="arrow">→</div><div class="node"><h3>История</h3><span class="small">PostgreSQL / SQLite</span></div></div>
+<div class="grid cols2"><div class="card"><h3>В main</h3><p>Комнаты и история Android, локальные профили, уведомления, сервис измерений ПК и обработка части ошибок протокола.</p></div><div class="card"><h3>Нужно интегрировать</h3><p>Приоритет SD-архива и Android-реле находятся в ветке <code>feature/mock-telemetry-samples</code>, не в main.</p></div></div>
+<div class="speaker">Спикер: @Uberbell</div><div class="folio">03 / 10</div>
+</section>
+<section class="slide" aria-label="Слайд 4">
+<div class="eyebrow">Аналитика финального спринта · 30.11–13.12</div><h2>Трекер показывает закрытия, но не реальную скорость</h2>
+<div class="grid cols2">
+<div class="card"><h3>Закрытые Issues по дням</h3><div class="bar-list">
+<div class="bar-row"><span>04.12</span><div class="track"><div class="fill" style="width:4.4%"></div></div><b>1</b></div>
+<div class="bar-row"><span>05.12</span><div class="track"><div class="fill" style="width:69.6%"></div></div><b>16</b></div>
+<div class="bar-row"><span>06.12</span><div class="track"><div class="fill" style="width:4.4%"></div></div><b>1</b></div>
+<div class="bar-row"><span>09.12</span><div class="track"><div class="fill" style="width:30.4%"></div></div><b>7</b></div>
+<div class="bar-row"><span>10.12</span><div class="track"><div class="fill" style="width:30.4%"></div></div><b>7</b></div>
+<div class="bar-row"><span>11.12</span><div class="track"><div class="fill" style="width:100%"></div></div><b>23</b></div></div><p class="small">Всего 55 закрытий. 23 пришлись на 11 декабря.</p></div>
+<div class="grid"><div class="big-stat"><div class="metric">27</div><div class="metric-label">не-merge-коммитов: 10 p0ll0l · 9 dewberryv · 8 Uberbell</div></div><div class="card"><h3>EVM · статусная оценка</h3><p><b>SPI ≈ 0,76</b> при EV, рассчитанном по статусам, и сценарии AC = PV. Командные часы не записаны, реальный CPI и Velocity неизвестны.</p><a class="link" href="lr9-gantt-addendum-2026-12-15.md">Пересчёт ЛР №9 ↗</a></div></div>
+</div><div class="speaker">Спикер: @Uberbell</div><div class="folio">04 / 10</div>
+</section>
+<section class="slide" aria-label="Слайд 5">
+<div class="eyebrow">Риски и изменения</div><h2>Три условия всё ещё влияют на выпуск</h2>
+<div class="grid cols3">
+<div class="card risk"><div class="owner">R-01 · @p0ll0l</div><h3>Один канал SPP</h3><p>ПК может удерживать модуль, пока телефон пытается подключиться. #114 и #116 остаются открытыми.</p></div>
+<div class="card risk medium"><div class="owner">R-04 · @dewberryv</div><h3>Несовпадение версий</h3><p>Android-реле и SD-архив ещё не в main. Сборку APK/прошивки нужно согласовать.</p></div>
+<div class="card risk"><div class="owner">R-05 · @Romasha18</div><h3>Окно стендового теста</h3><p>Реальный телефон, плата и ПК нужны одновременно. Сквозная регрессия #117 не завершена.</p></div>
+</div>
+<div class="callout"><b>CR-001:</b> производство платы выведено из объёма; испытания предоставленного стенда остаются обязательными. Решение CCB #31 ещё не зафиксировано.</div>
+<div class="speaker">Спикер: @p0ll0l</div><div class="folio">05 / 10</div>
+</section>
+<section class="slide" aria-label="Слайд 6">
+<div class="eyebrow">Персональный блок · тимлид</div><h2>@lisataranets · управление проектом</h2>
+<div class="grid cols2"><div class="card"><span class="tag">Роль команды</span><h3 style="margin-top:14px">Приоритеты, зависимости и готовность к сдаче</h3><p>Связанные карточки управления: #7 и #31. #25 закрыта через PR #162, пакет защиты #33 подготовлен. Текущая доска содержит 138 задач со сроками до 16 декабря.</p></div><div class="card"><span class="tag stop">Открытый шаг</span><h3 style="margin-top:14px">Зафиксировать CCB и UAT</h3><p>#31 находится в разработке; приёмка #124 не закрыта. В истории Git за срез 30.11–13.12 коммитов от lisataranets не найдено.</p></div></div>
+<p class="footnote">До выступления участник подтверждает личные управленческие действия и при необходимости добавляет ссылку на протокол.</p><div class="speaker">Спикер: @lisataranets</div><div class="folio">06 / 10</div>
+</section>
+<section class="slide" aria-label="Слайд 7">
+<div class="eyebrow">Персональный блок · Arduino</div><h2>@p0ll0l · обмен с платой</h2>
+<div class="grid cols2"><div class="card"><span class="tag">Подтверждено в Git</span><h3 style="margin-top:14px">Восстановление соединения и эмулятор</h3><p>Коммиты `01b22c1`, `f57e641`, `166e503`; техническая оценка CR-001 — `396b8b0`. Карточка переподключения #63 закрыта.</p></div><div class="card"><span class="tag warn">Нужен стенд</span><h3 style="margin-top:14px">Переключение ПК → телефон</h3><p>Риск R-01 остаётся активным. Проверка платы, SPP-модуля и передачи управления связана с #114 и #116.</p></div></div>
+<div class="callout">На демонстрации показать только сценарий, для которого есть журнал с моделью платы, версией прошивки и результатом PASS.</div>
+<div class="speaker">Спикер: @p0ll0l</div><div class="folio">07 / 10</div>
+</section>
+<section class="slide" aria-label="Слайд 8">
+<div class="eyebrow">Персональный блок · Android и аналитика</div><h2>@Uberbell · приложение и данные</h2>
+<div class="grid cols2"><div class="card"><span class="tag">Сборка проверена</span><h3 style="margin-top:14px">Android: история и комнаты</h3><p>15 декабря `assembleDebug` и JVM-тесты прошли. В main есть профили, показания и история по комнатам за день/неделю.</p></div><div class="card"><span class="tag warn">Не в main</span><h3 style="margin-top:14px">SD-очередь и реле</h3><p>Приоритет архива microSD и Android-реле находятся в `feature/mock-telemetry-samples`; нужна интеграция и тест на плате.</p></div></div>
+<p style="margin-top:18px">Риск R-07: локальные SQLite телефона и PostgreSQL ПК не синхронизируются; выбор приёмника и повторная доставка описаны, но не заменяют сквозную проверку.</p>
+<div class="speaker">Спикер: @Uberbell</div><div class="folio">08 / 10</div>
+</section>
+<section class="slide" aria-label="Слайд 9">
+<div class="eyebrow">Персональный блок · desktop и интерфейс</div><h2>@dewberryv · мониторинг и правила</h2>
+<div class="grid cols2"><div class="card"><span class="tag">В main</span><h3 style="margin-top:14px">История, уведомления, клиент реле</h3><p>Сервис показаний `675b50b`, уведомления `fb46d99`, клиент реле `a3b6086`, правила `340adee`.</p></div><div class="card"><span class="tag stop">Дефекты открыты</span><h3 style="margin-top:14px">Порог и NaN</h3><p>#147 и #148 требуют исправления. Для отсутствующего датчика движения #149 исправлена логика, 16 целевых тестов прошли.</p></div></div>
+<div class="callout">Показать экран ПК с фактическим источником данных и отдельно обозначить, если используется эмулятор.</div>
+<div class="speaker">Спикер: @dewberryv</div><div class="folio">09 / 10</div>
+</section>
+<section class="slide" aria-label="Слайд 10">
+<div class="eyebrow">Персональный блок · QA и приёмка</div><h2>@Romasha18 · проверка MVP</h2>
+<div class="grid cols2"><div class="card"><span class="tag">Подготовлено</span><h3 style="margin-top:14px">Чек-лист Android</h3><p>`android/SmartHouse/QA-4.8.8.md`; карточка #115 закрыта как работа над тест-кейсами. JVM-набор прошёл.</p></div><div class="card"><span class="tag stop">Ожидает прогона</span><h3 style="margin-top:14px">Телефон, суточная регрессия, UAT</h3><p>#116, #117 и #124 открыты. В репозитории нет подтверждённого отчёта живого замера и приёмки.</p></div></div>
+<div class="callout"><b>Демо 3–4 минуты:</b> вход → выбор комнаты → показание → история → переподключение. В конце зафиксировать PASS/FAIL/SKIP, телефон, APK и прошивку. Статус продукта пока «не принят».</div>
+<div class="speaker">Спикер: @Romasha18</div><div class="folio">10 / 10</div>
+</section>
+</main>
+<nav class="controls" aria-label="Управление презентацией"><button id="prev" type="button" aria-label="Предыдущий слайд">← Назад</button><span id="count">1 / 10</span><button id="next" type="button" aria-label="Следующий слайд">Далее →</button></nav>
+<script>
+const slides=[...document.querySelectorAll('.slide')];let current=0;const counter=document.getElementById('count');function show(n){current=Math.max(0,Math.min(slides.length-1,n));slides.forEach((s,i)=>s.classList.toggle('active',i===current));counter.textContent=`${current+1} / ${slides.length}`;document.title=`${current+1}/${slides.length} · Умный дом — ЛР 15–16`;}document.getElementById('prev').addEventListener('click',()=>show(current-1));document.getElementById('next').addEventListener('click',()=>show(current+1));document.addEventListener('keydown',e=>{if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();show(current+1)}if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();show(current-1)}});
+</script>
+</body>
+</html>
