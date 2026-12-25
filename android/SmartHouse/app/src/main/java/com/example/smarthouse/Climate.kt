@@ -8,9 +8,11 @@ enum class Period(val duration: Long, val bins: Int) {
     WEEK_VIEW(7 * DAY, 28),
 }
 
-enum class Metric(val column: String, val label: String, val unit: String) {
+enum class Metric(val column: String, val label: String, val unit: String, val shortLabel: String = label) {
     TEMP("t", "Температура", "°C"),
     HUM("h", "Влажность", "%"),
+    LIGHT("light", "Освещённость", "отсч. АЦП", "Свет"),
+    CO("co", "Угарный газ · MQ-7", "отсч. АЦП", "CO"),
 }
 
 internal data class Room(val id: Long, val name: String)
@@ -24,6 +26,7 @@ data class Reading(
     val humidity: Double?,
     val light: Int?,
     val coRaw: Int?,
+    val hasDeviceTime: Boolean = true,
 )
 
 internal data class RoomReading(val roomId: Long, val reading: Reading)

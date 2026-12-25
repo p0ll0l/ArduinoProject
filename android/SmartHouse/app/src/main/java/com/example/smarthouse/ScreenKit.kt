@@ -124,7 +124,7 @@ open class ScreenKit(val ctx: Context) {
                 }
             put(badge, 33, 33)
             gap(8)
-            put(serif("Среда", 26f), -2, -2)
+            put(serif(ctx.getString(R.string.app_name), 26f), -2, -2)
         }
 
     fun hero(title: String, eyebrow: String, foot: String) =

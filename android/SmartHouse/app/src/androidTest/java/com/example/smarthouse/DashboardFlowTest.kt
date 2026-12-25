@@ -10,8 +10,10 @@ import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.time.ZoneId
 import java.util.UUID
 import org.hamcrest.CoreMatchers.allOf
+import org.hamcrest.CoreMatchers.startsWith
 import org.hamcrest.Matcher
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -30,6 +32,49 @@ class DashboardFlowTest {
                 if (SystemClock.elapsedRealtime() - start > timeout) throw e
             }
             SystemClock.sleep(120)
+        }
+    }
+
+    @Test
+    fun labelsUnavailableReadingsAndAnalogUnits() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val session = Session(ctx)
+        assumeTrue("Requires a test installation without existing profiles", session.owner == null)
+        val profile = session.enter("QA Sensors", UUID.randomUUID().toString(), register = true)
+        try {
+            val now = System.currentTimeMillis()
+            val packet = checkNotNull(
+                ArduinoProtocol.parse(
+                    "DATA:12-7;T:NA;H:NA;L:0;CO:1023;DT:NO_RTC",
+                    now,
+                    ZoneId.systemDefault(),
+                )
+            )
+            History(ctx, profile.databaseName).use {
+                assertTrue(it.saveArduino("qa", packet) is ArduinoSave.New)
+            }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                val rooms = allOf(withText("Комнаты"), isEnabled())
+                awaitVisible(rooms)
+                onView(rooms).perform(click())
+                onView(withText("Без комнаты")).perform(click())
+                awaitVisible(withText(startsWith("Время замера неизвестно. Принято ")))
+                awaitVisible(withContentDescription("Температура недоступна. Открыть историю"))
+                awaitVisible(withContentDescription("Влажность недоступна. Открыть историю"))
+                onView(withContentDescription("Угарный газ MQ-7: 1023 отсч. АЦП. Открыть историю"))
+                    .perform(scrollTo(), click())
+                awaitVisible(withText("Угарный газ · MQ-7"))
+                onView(withText("Свет")).perform(scrollTo(), click())
+                awaitVisible(withText("Освещённость"))
+                onView(withContentDescription("Устройство")).perform(click())
+                onView(withText("Свет: 0 отсч. АЦП\nMQ-7: 1023 отсч. АЦП"))
+                    .perform(scrollTo())
+                    .check(matches(isDisplayed()))
+            }
+        } finally {
+            ctx.deleteSharedPreferences(profile.preferencesName)
+            ctx.deleteDatabase(profile.databaseName)
+            ctx.deleteSharedPreferences("local_account")
         }
     }
 
@@ -69,7 +114,9 @@ class DashboardFlowTest {
                 onView(withContentDescription("История")).perform(click())
                 awaitVisible(withText("За этот период ещё нет показаний"))
                 onView(withText("Неделя")).perform(click())
-                onView(withText("Влажность")).perform(click())
+                onView(allOf(withText("Влажность"), isAssignableFrom(android.widget.Button::class.java)))
+                    .perform(scrollTo(), click())
+                onView(withText(startsWith("Измерений за период: "))).perform(scrollTo())
                 awaitVisible(withText("Измерений за период: 0"))
                 onView(roomButton).perform(click())
                 onView(withText("Гостиная")).perform(click())
