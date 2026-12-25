@@ -79,6 +79,50 @@ class ArduinoArchiveSyncTest {
     }
 
     @Test
+    fun keepsAlreadySavedHistoryWhenAnSdErrorInterruptsReplay() {
+        val events = mutableListOf<String>()
+        val savedIds = mutableSetOf<String>()
+        val archive = ArduinoArchiveSync(
+            now = { 0L },
+            onBegin = { events += "begin" },
+            onEnd = { count, reason ->
+                assertNotNull(reason)
+                events += "end:$count"
+                events += ArduinoProtocol.READY
+            },
+        )
+        val wire = listOf(
+            "SD BEGIN", savedFrame, "RELAYERR:17:LEVEL", "SD ERROR",
+            savedFrame, "SD END", liveFrame,
+        ).joinToString("\r\n", postfix = "\r\n")
+
+        ArduinoProtocol.receive(
+            wire.byteInputStream(), ZoneOffset.UTC, { 0L },
+            save = { packet ->
+                events += "save:${packet.id}"
+                if (savedIds.add(packet.id)) ArduinoSave.New(DEFAULT_ROOM.id) else ArduinoSave.REPEAT
+            },
+            send = events::add,
+            onSaved = { events += "display:${it.reading.temperature}" },
+            onRelay = {
+                assertEquals(RelayReply.Error(17, "LEVEL"), it)
+                events += "relay error"
+            },
+            archive = archive,
+        )
+
+        assertTrue(archive.isLive)
+        assertEquals(setOf("12-1", "12-2"), savedIds)
+        assertEquals(
+            listOf(
+                "begin", "save:12-1", "relay error", "end:1", "READY\n",
+                "save:12-1", "ACK:12-1\n", "save:12-2", "ACK:12-2\n", "display:23.0",
+            ),
+            events,
+        )
+    }
+
+    @Test
     fun startsAcknowledgedStreamingWhenTheModuleDoesNotSendBegin() {
         var elapsed = 0L
         val reasons = mutableListOf<String?>()
